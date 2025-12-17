@@ -17,7 +17,7 @@ import ThreeD from "./pages/3D/3d";
 import Projects from "./layouts/Projects";
 import NewProject from "./components/Project/NewProject";
 import ProjectOverview from "./layouts/ProjectOverview";
-import Overview from "./components/Project/overview";
+import Overview from "./components/Project/Overview";
 import Resource from "./components/Project/Resource";
 
 import MarketingDashboard from "./components/Marketing/Dashboard";
