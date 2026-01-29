@@ -7,12 +7,18 @@ import {
   Clock,
   X,
   AlertCircle,
+  MessageSquare,
+  CheckCircle,
+  XCircle,
 } from "lucide-react";
 
 const RECORDS_PER_PAGE = 8;
 const API_REPORT_TASKS = `${
   import.meta.env.VITE_API_BASE_URL
 }/marketing/report-tasks`;
+const API_TASK_REQUESTS = `${
+  import.meta.env.VITE_API_BASE_URL
+}/marketing/task-requests`;
 
 /* ---------- helpers ---------- */
 
@@ -63,26 +69,22 @@ const isTaskOverdue = (task, timeRange) => {
   const now = new Date();
   const currentHours = now.getHours();
   const currentMinutes = now.getMinutes();
-  const currentTime = currentHours * 60 + currentMinutes; // Convert to minutes
+  const currentTime = currentHours * 60 + currentMinutes;
 
-  // For Today tab - check deadline_time only
   if (timeRange === "today") {
     const deadlineTime = task.deadline_time || task.emp_deadline_time;
 
     if (deadlineTime === "MORNING") {
-      // Morning deadline is 1:30 PM (13:30)
-      const morningDeadline = 13 * 60 + 30; // 810 minutes
+      const morningDeadline = 13 * 60 + 30;
       return currentTime > morningDeadline;
     } else if (deadlineTime === "EVENING") {
-      // Evening deadline is 6:30 PM (18:30)
-      const eveningDeadline = 18 * 60 + 30; // 1110 minutes
+      const eveningDeadline = 18 * 60 + 30;
       return currentTime > eveningDeadline;
     }
 
     return false;
   }
 
-  // For Weekly and Monthly - check deadline_date AND deadline_time
   if (timeRange === "weekly" || timeRange === "monthly") {
     const deadlineDate = task.deadline_date || task.emp_deadline_date;
     const deadlineTime = task.deadline_time || task.emp_deadline_time;
@@ -95,30 +97,353 @@ const isTaskOverdue = (task, timeRange) => {
     const deadlineDay = new Date(deadline);
     deadlineDay.setHours(0, 0, 0, 0);
 
-    // Check if deadline date has passed
     if (deadlineDay < today) {
-      return true; // Past the deadline date entirely
+      return true;
     }
 
-    // If it's the deadline day, check the time
     if (deadlineDay.getTime() === today.getTime()) {
       if (deadlineTime === "MORNING") {
-        const morningDeadline = 13 * 60 + 30; // 1:30 PM
+        const morningDeadline = 13 * 60 + 30;
         return currentTime > morningDeadline;
       } else if (deadlineTime === "EVENING") {
-        const eveningDeadline = 18 * 60 + 30; // 6:30 PM
+        const eveningDeadline = 18 * 60 + 30;
         return currentTime > eveningDeadline;
       }
     }
 
-    return false; // Future date
+    return false;
   }
 
   return false;
 };
 
-/* ---------- AddReportModal (vw-based sizes) ---------- */
+/* ---------- ViewRequestsModal Component ---------- */
+const ViewRequestsModal = ({ isOpen, onClose, task }) => {
+  const [requests, setRequests] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
 
+  useEffect(() => {
+    if (isOpen && task?.id) {
+      fetchRequests();
+    }
+  }, [isOpen, task]);
+
+  const fetchRequests = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch(`${API_TASK_REQUESTS}/${task.id}`);
+      const data = await res.json();
+      if (data.status) {
+        const { employeeId } = getLoggedInUser();
+        const myRequests = data.requests.filter(
+          (r) => r.employee_id === employeeId
+        );
+        setRequests(myRequests);
+      }
+    } catch (err) {
+      console.error("Fetch requests error:", err);
+      setRequests([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const formatRequestDateTime = (isoString) => {
+    if (!isoString) return "-";
+    const date = new Date(isoString);
+    const day = String(date.getDate()).padStart(2, "0");
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const year = date.getFullYear();
+    const hours = date.getHours();
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+    const ampm = hours >= 12 ? "PM" : "AM";
+    const hour12 = hours % 12 || 12;
+    return `${day}-${month}-${year} ${hour12}:${minutes} ${ampm}`;
+  };
+
+  const getStatusBadge = (status) => {
+    const colors = {
+      PENDING: "bg-yellow-100 text-yellow-700",
+      VIEWED: "bg-blue-100 text-blue-700",
+      RESOLVED: "bg-green-100 text-green-700",
+      REJECTED: "bg-red-100 text-red-700",
+    };
+    return colors[status] || "bg-gray-100 text-gray-700";
+  };
+
+  const getStatusIcon = (status) => {
+    if (status === "RESOLVED")
+      return <CheckCircle size={18} className="text-green-600" />;
+    if (status === "REJECTED")
+      return <XCircle size={18} className="text-red-600" />;
+    if (status === "PENDING")
+      return <Clock size={18} className="text-yellow-600" />;
+    return null;
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50">
+      <div className="bg-white rounded-xl shadow-xl w-[60vw] max-h-[85vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between p-[1vw] border-b border-gray-200 flex-shrink-0">
+          <div>
+            <h2 className="text-[1.1vw] font-semibold text-gray-800">
+              My Requests
+            </h2>
+            <p className="text-[0.8vw] text-gray-500 mt-[0.2vw]">
+              {task?.task_name}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-[0.3vw] hover:bg-gray-100 rounded-full transition-colors"
+          >
+            <X size={"1.2vw"} className="text-gray-500" />
+          </button>
+        </div>
+
+        <div className="p-[1vw] overflow-y-auto flex-1">
+          {isLoading ? (
+            <div className="flex items-center justify-center py-[3vw]">
+              <div className="animate-spin rounded-full h-[1.5vw] w-[1.5vw] border-b-2 border-blue-600"></div>
+            </div>
+          ) : requests.length === 0 ? (
+            <div className="text-center py-[3vw] text-gray-500">
+              <AlertCircle
+                size={48}
+                className="mx-auto mb-[1vw] text-gray-400"
+              />
+              <p className="text-[1vw]">No requests submitted yet</p>
+            </div>
+          ) : (
+            <div className="space-y-[0.8vw]">
+              {requests.map((req) => (
+                <div
+                  key={req.request_id}
+                  className={`border rounded-lg p-[1vw] transition-colors ${
+                    req.status === "RESOLVED"
+                      ? "border-green-300 bg-green-50"
+                      : req.status === "REJECTED"
+                      ? "border-red-300 bg-red-50"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  <div className="flex items-start justify-between mb-[0.5vw]">
+                    <div className="flex items-center gap-[0.5vw]">
+                      {getStatusIcon(req.status)}
+                      <div>
+                        <p className="text-[0.75vw] text-gray-500">
+                          {formatRequestDateTime(req.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-[0.5vw] py-[0.2vw] rounded-full text-[0.75vw] font-medium ${getStatusBadge(
+                        req.status
+                      )}`}
+                    >
+                      {req.status}
+                    </span>
+                  </div>
+
+                  <div className="mb-[0.5vw]">
+                    <p className="text-[0.75vw] font-medium text-gray-600 mb-[0.2vw]">
+                      Your Request:
+                    </p>
+                    <p className="text-[0.85vw] text-gray-700 whitespace-pre-wrap">
+                      {req.comment}
+                    </p>
+                  </div>
+
+                  {req.manager_remarks && (
+                    <div
+                      className={`mt-[0.8vw] p-[0.8vw] rounded-md ${
+                        req.status === "RESOLVED"
+                          ? "bg-green-100 border border-green-300"
+                          : "bg-red-100 border border-red-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-[0.4vw] mb-[0.3vw]">
+                        {req.status === "RESOLVED" ? (
+                          <CheckCircle size={16} className="text-green-700" />
+                        ) : (
+                          <XCircle size={16} className="text-red-700" />
+                        )}
+                        <p
+                          className={`text-[0.8vw] font-semibold ${
+                            req.status === "RESOLVED"
+                              ? "text-green-800"
+                              : "text-red-800"
+                          }`}
+                        >
+                          Manager's Response
+                        </p>
+                      </div>
+                      <p
+                        className={`text-[0.85vw] whitespace-pre-wrap ${
+                          req.status === "RESOLVED"
+                            ? "text-green-900"
+                            : "text-red-900"
+                        }`}
+                      >
+                        {req.manager_remarks}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-[0.5vw] px-[1vw] py-[1vw] border-t border-gray-200 flex-shrink-0">
+          <button
+            onClick={onClose}
+            className="px-[1vw] py-[0.4vw] text-[0.85vw] text-white bg-black rounded-lg hover:bg-gray-800 transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- RequestModal Component ---------- */
+const RequestModal = ({ isOpen, onClose, task, onSuccess }) => {
+  const [comment, setComment] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) {
+      setComment("");
+      setError("");
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!comment.trim()) {
+      setError("Comment is required");
+      return;
+    }
+
+    const { employeeId, employeeName } = getLoggedInUser();
+    if (!employeeId || !employeeName) {
+      alert("Login user not found in sessionStorage");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError("");
+
+    try {
+      const res = await fetch(API_TASK_REQUESTS, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketing_task_id: task.id,
+          employee_id: employeeId,
+          employee_name: employeeName,
+          comment: comment.trim(),
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!data.status) {
+        setError(data.message || "Failed to submit request");
+      } else {
+        onSuccess?.();
+        onClose();
+      }
+    } catch (err) {
+      console.error("Request submit error:", err);
+      setError("Failed to submit request");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/30 backdrop-blur-[2px] flex items-center justify-center z-50">
+      <div className="bg-white rounded-xl w-[50vw] max-w-[60vw] overflow-hidden shadow-xl">
+        <div className="bg-gray-100 px-[1.2vw] py-[0.8vw] flex items-center justify-between border-b">
+          <div className="text-[1.1vw] font-medium text-gray-800">
+            Submit Request
+          </div>
+          <button
+            onClick={onClose}
+            className="p-[0.3vw] hover:bg-gray-200 rounded-full transition-colors"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-[1.2vw]">
+          <div className="mb-[1vw]">
+            <label className="block text-[0.85vw] font-medium text-gray-700 mb-[0.4vw]">
+              Task Name
+            </label>
+            <input
+              type="text"
+              value={task?.task_name || ""}
+              disabled
+              className="w-full rounded-md border border-gray-200 px-[0.8vw] py-[0.6vw] bg-gray-50 text-gray-800 cursor-not-allowed text-[0.9vw]"
+            />
+          </div>
+
+          <div className="mb-[1vw]">
+            <label className="block text-[0.85vw] font-medium text-gray-700 mb-[0.4vw]">
+              Comment / Request <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              value={comment}
+              onChange={(e) => {
+                setComment(e.target.value);
+                setError("");
+              }}
+              placeholder="Enter your request or comment here..."
+              className={`w-full rounded-md border px-[0.8vw] py-[0.6vw] min-h-[8vw] text-[0.9vw] resize-none focus:outline-none focus:ring-2 ${
+                error
+                  ? "border-red-400 focus:ring-red-500"
+                  : "border-gray-300 focus:ring-blue-500"
+              }`}
+            />
+            {error && (
+              <p className="text-red-500 text-[0.75vw] mt-[0.4vw]">{error}</p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-[0.8vw] border-t pt-[0.8vw]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-[1vw] py-[0.6vw] rounded-lg bg-gray-100 text-[0.85vw] hover:bg-gray-200 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="px-[1.2vw] py-[0.6vw] rounded-lg bg-blue-600 text-white text-[0.85vw] hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+            >
+              {isSubmitting ? "Submitting..." : "Submit Request"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- AddReportModal (keeping your existing code) ---------- */
 const AddReportModal = ({ isOpen, onClose, task, onSuccess, isCompleted }) => {
   const [showHistory, setShowHistory] = useState(isCompleted);
   const [formData, setFormData] = useState({
@@ -130,8 +455,6 @@ const AddReportModal = ({ isOpen, onClose, task, onSuccess, isCompleted }) => {
   const [validationErrors, setValidationErrors] = useState({});
   const [history, setHistory] = useState([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
-
-  // store the original progress (from task) so we can restore it when switching back to In Progress
   const [originalProgress, setOriginalProgress] = useState("");
 
   useEffect(() => {
@@ -175,7 +498,6 @@ const AddReportModal = ({ isOpen, onClose, task, onSuccess, isCompleted }) => {
     }
     setValidationErrors(errors);
 
-    // if user manually changes progress, don't automatically overwrite status except when reaches 100
     const newStatus =
       Number(value) === 100
         ? "Completed"
@@ -189,11 +511,9 @@ const AddReportModal = ({ isOpen, onClose, task, onSuccess, isCompleted }) => {
     const errors = { ...validationErrors };
 
     if (status === "Completed") {
-      // Completed => force 100
       delete errors.progress;
       setFormData((p) => ({ ...p, status: "Completed", progress: 100 }));
     } else {
-      // In Progress => restore original progress (if present) otherwise keep current form progress
       const restored =
         originalProgress !== "" ? originalProgress : formData.progress;
       delete errors.progress;
@@ -245,24 +565,22 @@ const AddReportModal = ({ isOpen, onClose, task, onSuccess, isCompleted }) => {
     }
   };
 
-const handleSubmit = async (e) => {
-  e.preventDefault();
-  
-  if (!validateForm()) return;
-  if (!task?.id) return;
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  const { employeeId, employeeName } = getLoggedInUser();
-  if (!employeeId || !employeeName) {
-    alert("Login user not found in sessionStorage");
-    return;
-  }
+    if (!validateForm()) return;
+    if (!task?.id) return;
 
-  setIsSubmitting(true);
-  
-  try {
-    // Get current datetime in IST
-    const currentDateTime = new Date()
-      .toLocaleString("en-IN", {
+    const { employeeId, employeeName } = getLoggedInUser();
+    if (!employeeId || !employeeName) {
+      alert("Login user not found in sessionStorage");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const currentDateTime = new Date().toLocaleString("en-IN", {
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
@@ -272,55 +590,45 @@ const handleSubmit = async (e) => {
         hour12: false,
       });
 
-    const body = {
-      progress: Number(formData.progress),
-      status: formData.status,
-      remarks: formData.remarks,
-      employee_id: employeeId,
-      employee_name: employeeName,
-      submitted_datetime: currentDateTime, // Send IST datetime
-    };
+      const body = {
+        progress: Number(formData.progress),
+        status: formData.status,
+        remarks: formData.remarks,
+        employee_id: employeeId,
+        employee_name: employeeName,
+        submitted_datetime: currentDateTime,
+      };
 
-    const res = await fetch(`${API_REPORT_TASKS}/${task.id}/report`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+      const res = await fetch(`${API_REPORT_TASKS}/${task.id}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
 
-    const data = await res.json();
+      const data = await res.json();
 
-    if (!data.status) {
-      console.error("Report save error:", data.message);
-      alert(data.message || "Failed to save report");
-    } else {
-      onSuccess?.(body);
+      if (!data.status) {
+        console.error("Report save error:", data.message);
+        alert(data.message || "Failed to save report");
+      } else {
+        onSuccess?.(body);
+      }
+    } catch (err) {
+      console.error("Report save error:", err);
+      alert("Failed to save report");
+    } finally {
+      setIsSubmitting(false);
+      setFormData({ progress: "", status: "In Progress", remarks: "" });
+      setValidationErrors({});
+      setShowHistory(false);
+      setHistory([]);
+      onClose();
     }
-  } catch (err) {
-    console.error("Report save error:", err);
-    alert("Failed to save report");
-  } finally {
-    setIsSubmitting(false);
-    setFormData({ progress: "", status: "In Progress", remarks: "" });
-    setValidationErrors({});
-    setShowHistory(false);
-    setHistory([]);
-    onClose();
-  }
-};
-
-
-  // header title
-  const headerTitle = `${(task?.timeLabel || "Today").replace(/\b\w/g, (c) =>
-    c.toUpperCase()
-  )} ${task?.index ?? 1} - ${(task?.timeLabel || "Today").replace(
-    /\b\w/g,
-    (c) => c.toUpperCase()
-  )}`;
+  };
 
   return (
     <div className="fixed inset-0 bg-black/30 backdrop-blur-[2px] flex items-center justify-center z-50">
       <div className="bg-white rounded-xl w-[60vw] max-w-[70vw] max-h-[80vh] overflow-hidden shadow-xl">
-        {/* header */}
         <div className="bg-gray-100 px-[1.2vw] py-[0.8vw] flex items-center justify-between border-b rounded-tl-xl rounded-tr-xl">
           <div className="text-[1.1vw] font-medium text-gray-800">
             Marketing
@@ -332,7 +640,6 @@ const handleSubmit = async (e) => {
 
         {!showHistory ? (
           <form onSubmit={handleSubmit} className="p-[1.2vw]">
-            {/* Task Name & Description */}
             <div className="grid grid-cols-2 gap-[1vw] mb-[1vw]">
               <div>
                 <label className="block text-[0.95vw] font-medium text-gray-700 mb-[0.4vw]">
@@ -359,7 +666,6 @@ const handleSubmit = async (e) => {
               </div>
             </div>
 
-            {/* Progress & Status */}
             <div className="grid grid-cols-2 gap-[1vw] mb-[1vw]">
               <div>
                 <label className="block text-[0.95vw] font-medium text-gray-700 mb-[0.4vw]">
@@ -399,7 +705,6 @@ const handleSubmit = async (e) => {
               </div>
             </div>
 
-            {/* Outcomes */}
             <div className="mb-[1vw]">
               <label className="block text-[0.95vw] font-medium text-gray-700 mb-[0.4vw]">
                 Outcomes / Reports
@@ -423,7 +728,6 @@ const handleSubmit = async (e) => {
               )}
             </div>
 
-            {/* footer */}
             <div className="flex items-center justify-between border-t pt-[0.8vw]">
               <div>
                 <button
@@ -459,13 +763,11 @@ const handleSubmit = async (e) => {
           </form>
         ) : (
           <>
-            {/* HISTORY VIEW */}
             <div className="px-[1.2vw] py-[1vw] max-h-[62vh] overflow-auto">
               <h3 className="text-[1.05vw] font-semibold text-gray-800 mb-[0.8vw]">
                 Previous Reports
               </h3>
 
-              {/* Task + Description */}
               <div className="mb-[1vw] grid grid-cols-2 gap-[1vw]">
                 <div>
                   <label className="block text-[0.85vw] text-black-500 mb-[0.4vw]">
@@ -476,7 +778,6 @@ const handleSubmit = async (e) => {
                     value={task?.task_name || ""}
                     disabled
                     className="w-full rounded-md border border-gray-200 px-[0.8vw] py-[0.8vw] bg-white text-gray-800 cursor-not-allowed text-[0.95vw]"
-                    aria-label="Task Name"
                   />
                 </div>
                 <div>
@@ -488,7 +789,6 @@ const handleSubmit = async (e) => {
                     value={task?.task_description || ""}
                     disabled
                     className="w-full rounded-md border border-gray-200 px-[0.8vw] py-[0.8vw] bg-white text-gray-800 cursor-not-allowed text-[0.95vw]"
-                    aria-label="Task Description"
                   />
                 </div>
               </div>
@@ -611,6 +911,14 @@ const Report = () => {
   const [selectedTask, setSelectedTask] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [requestTask, setRequestTask] = useState(null);
+
+  // New states for viewing requests
+  const [isViewRequestsModalOpen, setIsViewRequestsModalOpen] = useState(false);
+  const [viewRequestsTask, setViewRequestsTask] = useState(null);
+  const [taskRequestCounts, setTaskRequestCounts] = useState({});
+
   const userData = JSON.parse(sessionStorage.getItem("user") || "{}");
   const employeeName = userData.employeeName || null;
 
@@ -728,6 +1036,41 @@ const Report = () => {
   const endIndex = startIndex + RECORDS_PER_PAGE;
   const paginatedTasks = currentTasks.slice(startIndex, endIndex);
 
+  // Fetch request counts for current page tasks
+  useEffect(() => {
+    const fetchRequestCounts = async () => {
+      if (paginatedTasks.length === 0) return;
+
+      const counts = {};
+      for (const task of paginatedTasks) {
+        try {
+          const res = await fetch(`${API_TASK_REQUESTS}/${task.id}`);
+          const data = await res.json();
+          if (data.status) {
+            const { employeeId } = getLoggedInUser();
+            const myRequests = data.requests.filter(
+              (r) => r.employee_id === employeeId
+            );
+            const hasResponse = myRequests.some(
+              (r) =>
+                (r.status === "RESOLVED" || r.status === "REJECTED") &&
+                r.manager_remarks
+            );
+            counts[task.id] = {
+              total: myRequests.length,
+              hasResponse: hasResponse,
+            };
+          }
+        } catch (err) {
+          console.error("Fetch request count error:", err);
+        }
+      }
+      setTaskRequestCounts(counts);
+    };
+
+    fetchRequestCounts();
+  }, [paginatedTasks.length, currentPage]);
+
   const handlePrevious = () => setCurrentPage((p) => Math.max(1, p - 1));
   const handleNext = () => setCurrentPage((p) => Math.min(totalPages, p + 1));
 
@@ -767,31 +1110,18 @@ const Report = () => {
     });
   };
 
-  // Format deadline display based on time range
-  // Inside the Report component, replace the getDeadlineDisplay function:
+  const handleOpenRequest = (task) => {
+    setRequestTask(task);
+    setIsRequestModalOpen(true);
+  };
 
-  const getDeadlineDisplay = (task) => {
-    if (timeRange === "today") {
-      // Today: Show only time (Morning/Evening)
-      return task.deadline_time || "N/A";
-    } else {
-      // Weekly/Monthly: Show both date and time
-      const deadlineDate = task.deadline_date
-        ? formatDate(task.deadline_date)
-        : "N/A";
-      const deadlineTime = task.deadline_time || "N/A";
+  const handleRequestSuccess = () => {
+    alert("Request submitted successfully!");
+  };
 
-      if (deadlineDate === "N/A" && deadlineTime === "N/A") {
-        return "N/A";
-      }
-
-      return (
-        <div className="flex flex-col items-center gap-[0.2vw]">
-          <span className="font-medium">{deadlineDate}</span>
-          <span className="text-[0.75vw] text-gray-600">({deadlineTime})</span>
-        </div>
-      );
-    }
+  const handleViewRequests = (task) => {
+    setViewRequestsTask(task);
+    setIsViewRequestsModalOpen(true);
   };
 
   return (
@@ -931,6 +1261,8 @@ const Report = () => {
                       const overdue =
                         subTab === "inProgress" &&
                         isTaskOverdue(task, timeRange);
+                      const hasResponse =
+                        taskRequestCounts[task.id]?.hasResponse;
 
                       return (
                         <tr
@@ -972,12 +1304,9 @@ const Report = () => {
                           <td className="px-[0.7vw] py-[0.5vw] text-[0.85vw] text-gray-900 text-center border border-gray-300">
                             {task.category}
                           </td>
-
-                          {/* Updated Deadline Column */}
                           <td className="px-[0.7vw] py-[0.5vw] text-[0.85vw] border border-gray-300">
                             <div className="flex items-center justify-center gap-[0.4vw]">
                               {timeRange === "today" ? (
-                                // Today tab: Show only time with overdue indicator
                                 <>
                                   <span
                                     className={
@@ -995,7 +1324,6 @@ const Report = () => {
                                   )}
                                 </>
                               ) : (
-                                // Weekly/Monthly: Show date and time in column format
                                 <div className="flex flex-col items-center gap-[0.2vw] w-full">
                                   <span
                                     className={`font-medium ${
@@ -1045,7 +1373,7 @@ const Report = () => {
                             </div>
                           </td>
                           <td className="px-[0.7vw] py-[0.5vw] border border-gray-300">
-                            <div className="flex justify-center">
+                            <div className="flex justify-center gap-[0.4vw]">
                               {subTab === "completed" ? (
                                 <button
                                   onClick={() => handleAddReport(task)}
@@ -1054,12 +1382,32 @@ const Report = () => {
                                   <Eye size={14} /> View Report
                                 </button>
                               ) : (
-                                <button
-                                  onClick={() => handleAddReport(task)}
-                                  className="px-[0.5vw] py-[0.5vw] flex items-center gap-[0.6vw] text-[0.75vw] font-medium rounded-lg bg-green-600 text-white hover:bg-green-700"
-                                >
-                                  <Plus size={14} /> Add Report
-                                </button>
+                                <>
+                                  <button
+                                    onClick={() => handleAddReport(task)}
+                                    className="px-[0.5vw] py-[0.5vw] flex items-center gap-[0.6vw] text-[0.75vw] font-medium rounded-lg bg-green-600 text-white hover:bg-green-700"
+                                    title="Add Report"
+                                  >
+                                    <Plus size={14} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleOpenRequest(task)}
+                                    className="px-[0.5vw] py-[0.5vw] flex items-center gap-[0.6vw] text-[0.75vw] font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700"
+                                    title="Submit Request"
+                                  >
+                                    <MessageSquare size={14} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleViewRequests(task)}
+                                    className="relative px-[0.5vw] py-[0.5vw] flex items-center gap-[0.6vw] text-[0.75vw] font-medium rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+                                    title="View My Requests"
+                                  >
+                                    <Eye size={14} />
+                                    {hasResponse && (
+                                      <span className="absolute -top-[0.3vw] -right-[0.3vw] w-[0.8vw] h-[0.8vw] bg-red-500 rounded-full border-2 border-white"></span>
+                                    )}
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
@@ -1112,6 +1460,19 @@ const Report = () => {
         task={selectedTask}
         onSuccess={handleSuccess}
         isCompleted={subTab === "completed"}
+      />
+
+      <RequestModal
+        isOpen={isRequestModalOpen}
+        onClose={() => setIsRequestModalOpen(false)}
+        task={requestTask}
+        onSuccess={handleRequestSuccess}
+      />
+
+      <ViewRequestsModal
+        isOpen={isViewRequestsModalOpen}
+        onClose={() => setIsViewRequestsModalOpen(false)}
+        task={viewRequestsTask}
       />
     </div>
   );

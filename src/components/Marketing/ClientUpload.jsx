@@ -1,10 +1,11 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   Upload,
   X,
   FileSpreadsheet,
   AlertCircle,
   CheckCircle,
+  Users,
 } from "lucide-react";
 import fileLogo from "../../assets/Marketing/file.webp";
 import uploadLogo from "../../assets/Marketing/upload.webp";
@@ -17,7 +18,80 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
   const [success, setSuccess] = useState(false);
   const fileInputRef = useRef(null);
 
+  // New states for employee selection
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [userDesignation, setUserDesignation] = useState("");
+  const [loggedInEmployeeId, setLoggedInEmployeeId] = useState("");
+
   const API_URL = import.meta.env.VITE_API_BASE_URL;
+
+  // Check if user is project head
+  const isProjectHead = userDesignation?.toLowerCase() === "project head";
+
+  // Get user data on mount
+  useEffect(() => {
+    if (isOpen) {
+      const userData =
+        sessionStorage.getItem("user") || localStorage.getItem("user");
+      if (userData) {
+        try {
+          const parsed = JSON.parse(userData);
+          setLoggedInEmployeeId(parsed.userName);
+          setUserDesignation(parsed.designation || "");
+        } catch (err) {
+          console.error("Error parsing user data", err);
+        }
+      }
+    }
+  }, [isOpen]);
+
+  // Fetch employees when modal opens and user is project head
+  useEffect(() => {
+    if (isOpen && isProjectHead) {
+      fetchEmployees();
+    }
+  }, [isOpen, isProjectHead]);
+
+  // Reset form when modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      setFile(null);
+      setError("");
+      setSuccess(false);
+      setIsDragging(false);
+      setSelectedEmployee("");
+    }
+  }, [isOpen]);
+
+const fetchEmployees = async () => {
+  setLoadingEmployees(true);
+  try {
+    // Change this line - add /clientAdd to the path
+    const response = await fetch(`${API_URL}/clientAdd/employees/by-designation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        designations: ["Digital Marketing", "Digital Marketing & HR"],
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      setEmployees(data.data || []);
+    } else {
+      setError(data.message || "Failed to load employees");
+    }
+  } catch (error) {
+    console.error("Error fetching employees:", error);
+    setError("Failed to load employees");
+  } finally {
+    setLoadingEmployees(false);
+  }
+};
+
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -34,7 +108,7 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
     const droppedFile = e.dataTransfer.files[0];
     if (!droppedFile) return;
     setError("");
-     setFile(droppedFile);
+    setFile(droppedFile);
   };
 
   const handleFileSelect = (e) => {
@@ -50,13 +124,23 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
       return;
     }
 
+    // Validate employee selection for project head
+    if (isProjectHead && !selectedEmployee) {
+      setError("Please select an employee to assign the clients");
+      return;
+    }
+
     setUploading(true);
     setError("");
     setSuccess(false);
 
     try {
+      // Use selected employee for project head, otherwise use logged-in user
+      const employeeId = isProjectHead ? selectedEmployee : loggedInEmployeeId;
+
       const formData = new FormData();
       formData.append("file", file);
+      formData.append("employee_id", employeeId);
 
       const response = await fetch(`${API_URL}/clientAdd/upload`, {
         method: "POST",
@@ -84,21 +168,25 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
 
   const handleClose = () => {
     setFile(null);
-    // setPreview([]);
     setError("");
     setSuccess(false);
     setIsDragging(false);
+    setSelectedEmployee("");
     onClose();
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/25 backdrop-blur-[2px] flex items-center justify-center z-50"
-      onClick={handleClose}>
-      <div className="bg-white rounded-xl px-[1vw] py-[0.8vw] w-[50vw] max-w-[1200px] max-h-[90vh] overflow-hidden shadow-2xl"
-        onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between pb-[0.4vw]  border-b border-gray-200">
+    <div
+      className="fixed inset-0 bg-black/25 backdrop-blur-[2px] flex items-center justify-center z-50"
+      onClick={handleClose}
+    >
+      <div
+        className="bg-white rounded-xl px-[1vw] py-[0.8vw] w-[50vw] max-w-[1200px] max-h-[90vh] overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between pb-[0.4vw] border-b border-gray-200">
           <h2 className="text-[1.3vw] font-semibold text-gray-800">
             Upload Clients Data
           </h2>
@@ -110,7 +198,43 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
           </button>
         </div>
 
-        <div className=" overflow-y-auto mt-[1vw] max-h-[calc(90vh-140px)]">
+        <div className="overflow-y-auto mt-[1vw] max-h-[calc(90vh-140px)]">
+          {/* Employee Selection - Only for Project Head */}
+          {isProjectHead && (
+            <div className="mb-[1.5vw] p-[1vw] bg-gray-50 border border-gray-200 rounded-lg">
+              <label className="block text-[0.95vw] font-medium text-gray-800 mb-[0.5vw]">
+                Assign Clients To Employee *
+              </label>
+              <div className="relative flex items-center gap-[0.5vw]">
+                <Users size={"1.3vw"} className="text-gray-600 absolute left-[0.6vw]" />
+                <select
+                  value={selectedEmployee}
+                  onChange={(e) => {
+                    setSelectedEmployee(e.target.value);
+                    setError(""); // Clear error when employee is selected
+                  }}
+                  className="w-full pl-[2.5vw] pr-[1vw] py-[0.5vw] rounded-lg text-[0.9vw] border border-gray-300 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer"
+                  disabled={loadingEmployees}
+                >
+                  <option value="">
+                    {loadingEmployees
+                      ? "Loading employees..."
+                      : "Select Employee"}
+                  </option>
+                  {employees.map((emp) => (
+                    <option key={emp.employee_id} value={emp.employee_id}>
+                      {emp.employee_name} ({emp.designation})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[0.75vw] text-gray-500 mt-[0.3vw]">
+                All clients from the uploaded file will be assigned to this employee
+              </p>
+            </div>
+          )}
+
+          {/* File Upload Area */}
           <div
             onDragOver={handleDragOver}
             onClick={() => fileInputRef.current.click()}
@@ -144,6 +268,22 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
             </div>
           </div>
 
+          {/* File Format Info */}
+          <div className="mt-[1vw] p-[1vw] bg-blue-50 border border-blue-200 rounded-lg">
+            <p className="text-[0.9vw] text-gray-800 font-medium mb-[0.5vw]">
+              Expected File Format:
+            </p>
+            <p className="text-[0.85vw] text-blue-700">
+              <span className="text-gray-900">
+                Your file should contain columns:{" "}
+              </span>
+              Company name, Customer Name, Industry Type, Website, Address,
+              City, State, Reference, Requirements, Contact Person, Phone
+              Number, Mail ID, Designation
+            </p>
+          </div>
+
+          {/* Error Message */}
           {error && (
             <div className="mt-[1vw] p-[1vw] bg-red-50 border border-red-200 rounded-lg flex items-start gap-[1vw]">
               <AlertCircle
@@ -154,6 +294,7 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
             </div>
           )}
 
+          {/* Success Message */}
           {success && (
             <div className="mt-[1vw] p-[1vw] bg-green-50 border border-green-200 rounded-lg flex items-start gap-[1vw]">
               <CheckCircle
@@ -167,18 +308,19 @@ const ClientUploadModal = ({ isOpen, onClose, onSuccess }) => {
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 mt-[1vw]  ">
+        {/* Action Buttons */}
+        <div className="flex items-center justify-end gap-3 mt-[1vw]">
           <button
             onClick={handleClose}
-            className="px-[2vw] py-[0.5vw] cursor-pointer border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition-colors"
+            className="px-[2vw] py-[0.5vw] cursor-pointer border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition-colors text-[0.9vw]"
           >
             Cancel
           </button>
           <button
             onClick={handleUpload}
-            disabled={!file || uploading}
-            className={`px-[0.7vw] py-[0.4vw] cursor-pointer rounded-lg transition-colors flex items-center gap-2 ${
-              !file || uploading
+            disabled={!file || uploading || (isProjectHead && !selectedEmployee)}
+            className={`px-[0.7vw] py-[0.4vw] cursor-pointer rounded-lg transition-colors flex items-center gap-2 text-[0.9vw] ${
+              !file || uploading || (isProjectHead && !selectedEmployee)
                 ? "bg-gray-300 text-white cursor-not-allowed"
                 : "bg-blue-600 text-white hover:bg-blue-700"
             }`}

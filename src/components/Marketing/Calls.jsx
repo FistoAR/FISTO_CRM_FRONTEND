@@ -18,9 +18,9 @@ import searchIcon from "../../assets/Marketing/search.webp";
 import filter from "../../assets/ProjectPages/filter.webp";
 import { useConfirm } from "../ConfirmContext";
 
-const RECORDS_PER_PAGE = 8;
+const RECORDS_PER_PAGE = 7;
 
-const Followup = ({type = "Marketing"}) => {
+const Followup = ({ type = "Marketing" }) => {
   const confirm = useConfirm();
   const [mainTab, setMainTab] = useState("followups");
   const [subTab, setSubTab] = useState("first_followup");
@@ -44,6 +44,23 @@ const Followup = ({type = "Marketing"}) => {
   const filterRef = useRef(null);
   const [employeeId, setEmployeeId] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [userDesignation, setUserDesignation] = useState("");
+
+  const isProjectHead = userDesignation?.toLowerCase() === "project head";
+
+  useEffect(() => {
+    const userData =
+      sessionStorage.getItem("user") || localStorage.getItem("user");
+    if (userData) {
+      try {
+        const parsed = JSON.parse(userData);
+        setEmployeeId(parsed.userName);
+        setUserDesignation(parsed.designation || "");
+      } catch (err) {
+        console.error("Error parsing user data", err);
+      }
+    }
+  }, []);
 
   const [tabCounts, setTabCounts] = useState({
     first_followup: 0,
@@ -53,9 +70,13 @@ const Followup = ({type = "Marketing"}) => {
     not_reachable: 0,
     droped: 0,
     converted: 0,
+    returned: 0,
     current: 0,
     deleted: 0,
+    returnedDroped: 0,
+    returnedConverted: 0,
   });
+
   const [countsLoading, setCountsLoading] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_BASE_URL;
@@ -128,12 +149,13 @@ const Followup = ({type = "Marketing"}) => {
   }, [mainTab, subTab]);
 
   const fetchCounts = async () => {
-    if (!employeeId) return;
+    if (!employeeId && !isProjectHead) return;
 
     setCountsLoading(true);
     try {
+      const employeeParam = isProjectHead ? "" : `?employee_id=${employeeId}`;
       const response = await fetch(
-        `${API_URL}/followups/counts?employee_id=${employeeId}`
+        `${API_URL}/followups/counts${employeeParam}`
       );
       const data = await response.json();
 
@@ -148,7 +170,7 @@ const Followup = ({type = "Marketing"}) => {
   };
 
   const fetchClients = async () => {
-    if (!employeeId) {
+    if (!employeeId && !isProjectHead) {
       console.log("No employee ID yet, skipping fetch");
       return;
     }
@@ -158,26 +180,54 @@ const Followup = ({type = "Marketing"}) => {
 
       if (mainTab === "clientsData") {
         if (subTab === "deleted") {
-          url = `${API_URL}/clientAdd?active=false&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/clientAdd?active=false`
+            : `${API_URL}/clientAdd?active=false&employee_id=${employeeId}`;
         } else if (subTab === "current") {
-          url = `${API_URL}/clientAdd?employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/clientAdd`
+            : `${API_URL}/clientAdd?employee_id=${employeeId}`;
         }
       } else if (mainTab === "followups") {
         if (subTab === "first_followup") {
-          url = `${API_URL}/followups?status=first_followup&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/followups?status=first_followup`
+            : `${API_URL}/followups?status=first_followup&employee_id=${employeeId}`;
         } else if (subTab === "second_followup") {
-          url = `${API_URL}/followups?status=second_followup&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/followups?status=second_followup`
+            : `${API_URL}/followups?status=second_followup&employee_id=${employeeId}`;
         } else if (subTab === "not_available") {
-          url = `${API_URL}/followups?status=not_available&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/followups?status=not_available`
+            : `${API_URL}/followups?status=not_available&employee_id=${employeeId}`;
         } else if (subTab === "not_interested") {
-          url = `${API_URL}/followups?status=not_interested&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/followups?status=not_interested`
+            : `${API_URL}/followups?status=not_interested&employee_id=${employeeId}`;
         } else if (subTab === "droped") {
-          url = `${API_URL}/followups?status=droped&employee_id=${employeeId}`;
+          url = isProjectHead
+            ? `${API_URL}/followups?status=droped`
+            : `${API_URL}/followups?status=droped&employee_id=${employeeId}`;
         }
       } else if (mainTab === "Leads") {
-        url = `${API_URL}/followups?status=converted&employee_id=${employeeId}`;
-      }else if (mainTab === "marketing_leads") {
-        url = `${API_URL}/followups?status=converted`;
+        if (subTab === "generated") {
+          url = isProjectHead
+            ? `${API_URL}/followups?status=converted`
+            : `${API_URL}/followups?status=converted&employee_id=${employeeId}`;
+        } else if (subTab === "returned") {
+          url = isProjectHead
+            ? `${API_URL}/followups?status=returned`
+            : `${API_URL}/followups?status=returned&employee_id=${employeeId}`;
+        } else if (subTab === "returnedConverted") {
+          url = isProjectHead
+            ? `${API_URL}/followups?status=returnedConverted`
+            : `${API_URL}/followups?status=returnedConverted&employee_id=${employeeId}`;
+        } else if (subTab === "returnedDroped") {
+          url = isProjectHead
+            ? `${API_URL}/followups?status=returnedDroped`
+            : `${API_URL}/followups?status=returnedDroped&employee_id=${employeeId}`;
+        }
       }
 
       const response = await fetch(url);
@@ -267,6 +317,22 @@ const Followup = ({type = "Marketing"}) => {
         return [
           { key: "current", label: "Current", countKey: "current" },
           { key: "deleted", label: "Deleted", countKey: "deleted" },
+        ];
+
+      case "Leads":
+        return [
+          { key: "generated", label: "Generated", countKey: "converted" },
+          { key: "returned", label: "Returned", countKey: "returned" },
+          {
+            key: "returnedConverted",
+            label: "Lead from Returned",
+            countKey: "returnedConverted",
+          },
+          {
+            key: "returnedDroped",
+            label: "Droped from Returned",
+            countKey: "returnedDroped",
+          },
         ];
       default:
         return [];
@@ -427,6 +493,7 @@ const Followup = ({type = "Marketing"}) => {
     "first_followup",
     "second_followup",
     "not_reachable",
+    "returned",
   ].includes(subTab);
 
   const showStatusFilter = subTab === "first_followup";
@@ -456,9 +523,22 @@ const Followup = ({type = "Marketing"}) => {
 
   const getStatusLabel = (status) => {
     if (status === "first_followup") return "In Progress";
-    if (status === "not_reachable") return "Not Reachable";
+    if (status === "not_reachable") return "Not Picking / Not Reachable";
     if (!status || status === "") return "None";
     return status.charAt(0).toUpperCase() + status.slice(1);
+  };
+
+  const getSubTabValue = (subTab) => {
+    switch (subTab) {
+      case "returned":
+        return "second_followup";
+      case "returnedDroped":
+        return "droped";
+      case "returnedConverted":
+        return "converted";
+      default:
+        return subTab;
+    }
   };
 
   return (
@@ -485,7 +565,11 @@ const Followup = ({type = "Marketing"}) => {
                     : "bg-gray-200 text-gray-600"
                 }`}
               >
-                {formatCount(tabCounts.current + tabCounts.deleted)}
+                {countsLoading ? (
+                  <span className="inline-block w-[0.6vw] h-[0.6vw] border border-current border-t-transparent rounded-full animate-spin"></span>
+                ) : (
+                  formatCount(tabCounts.current + tabCounts.deleted)
+                )}
               </span>
             </button>
             <button
@@ -507,19 +591,23 @@ const Followup = ({type = "Marketing"}) => {
                     : "bg-gray-200 text-gray-600"
                 }`}
               >
-                {formatCount(
-                  tabCounts.first_followup +
-                    tabCounts.second_followup +
-                    tabCounts.not_available +
-                    tabCounts.not_interested +
-                    tabCounts.droped
+                {countsLoading ? (
+                  <span className="inline-block w-[0.6vw] h-[0.6vw] border border-current border-t-transparent rounded-full animate-spin"></span>
+                ) : (
+                  formatCount(
+                    tabCounts.first_followup +
+                      tabCounts.second_followup +
+                      tabCounts.not_available +
+                      tabCounts.not_interested +
+                      tabCounts.droped
+                  )
                 )}
               </span>
             </button>
             <button
               onClick={() => {
                 setMainTab("Leads");
-                setSubTab("not_available");
+                setSubTab("generated");
               }}
               className={`px-[1.5vw] cursor-pointer font-medium text-[0.9vw] transition-colors flex items-center gap-[0.4vw] ${
                 mainTab === "Leads"
@@ -535,38 +623,30 @@ const Followup = ({type = "Marketing"}) => {
                     : "bg-gray-200 text-gray-600"
                 }`}
               >
-                {formatCount(tabCounts.converted)}
+                {countsLoading ? (
+                  <span className="inline-block w-[0.6vw] h-[0.6vw] border border-current border-t-transparent rounded-full animate-spin"></span>
+                ) : (
+                  formatCount(
+                    tabCounts.converted +
+                      tabCounts.returned +
+                      tabCounts.returnedConverted +
+                      tabCounts.returnedDroped
+                  )
+                )}
               </span>
             </button>
-            {type === "Marketing" && (
-              <button
-                onClick={() => {
-                  setMainTab("eixsting_clients");
-                }}
-                className={`px-[1.5vw] cursor-pointer font-medium text-[0.9vw] transition-colors ${
-                  mainTab === "eixsting_clients"
-                    ? "border-b-2 border-black text-black"
-                    : "text-gray-600 hover:text-gray-900"
-                }`}
-              >
-                Existing Clients
-              </button>
-            )}
-
-            {type !== "Marketing" && (
-              <button
-                onClick={() => {
-                  setMainTab("marketing_leads");
-                }}
-                className={`px-[1.5vw] cursor-pointer font-medium text-[0.9vw] transition-colors ${
-                  mainTab === "marketing_leads"
-                    ? "border-b-2 border-black text-black"
-                    : "text-gray-600 hover:text-gray-900"
-                }`}
-              >
-                Marketing Leads
-              </button>
-            )}
+            <button
+              onClick={() => {
+                setMainTab("eixsting_clients");
+              }}
+              className={`px-[1.5vw] cursor-pointer font-medium text-[0.9vw] transition-colors ${
+                mainTab === "eixsting_clients"
+                  ? "border-b-2 border-black text-black"
+                  : "text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              Existing Clients
+            </button>
           </div>
 
           <div className="w-full h-full flex items-center justify-end pr-[0.3vw] gap-[0.4vw]">
@@ -587,7 +667,7 @@ const Followup = ({type = "Marketing"}) => {
           </div>
         </div>
 
-        {( mainTab !== "Leads" && mainTab !== "eixsting_clients" && mainTab!=="marketing_leads" ) && (
+        {mainTab !== "eixsting_clients" && (
           <div className="bg-white rounded-xl overflow-hidden shadow-sm h-[6%] flex-shrink-0">
             <div className="flex border-b border-gray-200 overflow-x-auto h-full">
               {getSubTabs().map((tab) => (
@@ -597,6 +677,9 @@ const Followup = ({type = "Marketing"}) => {
                   className={`px-[1.2vw] cursor-pointer font-medium text-[0.85vw] whitespace-nowrap transition-colors flex items-center gap-[0.4vw] ${
                     subTab === tab.key
                       ? "border-b-2 border-blue-600 text-blue-600"
+                      : tab.key === "first_followup" ||
+                        tab.key === "second_followup"
+                      ? "text-purple-600 hover:text-purple-900"
                       : "text-gray-600 hover:text-gray-900"
                   }`}
                 >
@@ -605,6 +688,9 @@ const Followup = ({type = "Marketing"}) => {
                     className={`text-[0.65vw] px-[0.35vw] py-[0.2vw] rounded-full min-w-[1.5vw] text-center ${
                       subTab === tab.key
                         ? "bg-blue-600 text-white"
+                        : tab.key === "first_followup" ||
+                          tab.key === "second_followup"
+                        ? "text-purple-600 bg-purple-200 "
                         : "bg-gray-200 text-gray-600"
                     }`}
                   >
@@ -622,9 +708,7 @@ const Followup = ({type = "Marketing"}) => {
 
         <div
           className={`bg-white rounded-xl shadow-sm ${
-            mainTab !== "Leads" && mainTab !== "eixsting_clients" && mainTab!=="marketing_leads"
-              ? "h-[86%]"
-              : "h-[94%]"
+            mainTab !== "eixsting_clients" ? "h-[79%]" : "h-[94%]"
           } flex flex-col`}
         >
           <div className="flex items-center justify-between p-[0.8vw] h-[10%] flex-shrink-0">
@@ -752,8 +836,11 @@ const Followup = ({type = "Marketing"}) => {
                         </div>
                       )}
 
-                      {(subTab === "first_followup" ||
-                        subTab === "second_followup") && (
+                      {[
+                        "first_followup",
+                        "second_followup",
+                        "returned",
+                      ].includes(subTab) && (
                         <div className="mb-[0.5vw] pt-[0.2vw]">
                           <label className="flex items-center gap-[0.5vw] cursor-pointer">
                             <input
@@ -862,7 +949,7 @@ const Followup = ({type = "Marketing"}) => {
 
           <div className="flex-1 min-h-0">
             {loading ? (
-              <div className="flex items-center justify-center h-full min-h-[400px]">
+              <div className="flex items-center justify-center h-full min-h-[300px]">
                 <div className="animate-spin rounded-full h-[2vw] w-[2vw] border-b-2 border-blue-600"></div>
               </div>
             ) : filteredClients.length === 0 ? (
@@ -915,6 +1002,7 @@ const Followup = ({type = "Marketing"}) => {
                         "first_followup",
                         "second_followup",
                         "not_reachable",
+                        "returned",
                       ].includes(subTab) && (
                         <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                           Next followup date
@@ -923,12 +1011,15 @@ const Followup = ({type = "Marketing"}) => {
                       <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         City
                       </th>
-                      {subTab === "first_followup" && (
+
+                      {["first_followup", "generated", "returned"].includes(
+                        subTab
+                      ) && (
                         <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                           Status
                         </th>
                       )}
-                      {mainTab !== "Leads" && (
+                      {!["generated", "returnedConverted"].includes(subTab) && (
                         <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                           Actions
                         </th>
@@ -965,6 +1056,7 @@ const Followup = ({type = "Marketing"}) => {
                             "first_followup",
                             "second_followup",
                             "not_reachable",
+                            "returned",
                           ].includes(subTab) && (
                             <td
                               className={`px-[0.7vw] py-[0.56vw] text-[0.86vw] border border-gray-300`}
@@ -989,29 +1081,40 @@ const Followup = ({type = "Marketing"}) => {
                             {client.city}
                           </td>
 
-                          {subTab === "first_followup" && (
+                          {["first_followup", "generated", "returned"].includes(
+                            subTab
+                          ) && (
                             <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] text-gray-600 border border-gray-300">
-                              {getStatusLabel(client.status)}
+                              {subTab === "generated"
+                                ? client.following === 1
+                                  ? "Following"
+                                  : "Not Started"
+                                : getStatusLabel(client.status)}
                             </td>
                           )}
-                          {mainTab !== "Leads" && (
+                          {!["generated", "returnedConverted"].includes(
+                            subTab
+                          ) && (
                             <td className="px-[0.7vw] py-[0.52vw] border border-gray-300">
                               {mainTab === "clientsData" ? (
                                 <div className="flex justify-center items-center gap-[0.3vw]">
                                   {subTab === "deleted" ? (
-                                    <button
-                                      onClick={() => handleRestore(client.id)}
-                                      className="px-[0.6vw] py-[0.3vw] my-[0.3vw] flex items-center justify-center bg-green-600 text-white rounded-full text-[0.85vw] hover:bg-green-700 cursor-pointer"
-                                      title="Restore"
-                                    >
-                                      <RefreshCw
-                                        size={"1.02vw"}
-                                        className="mr-[0.2vw]"
-                                      />
-                                      <span className="-mt-[0.2vw]">
-                                        Restore
-                                      </span>
-                                    </button>
+                                    // Only show Restore button for Project Head
+                                    isProjectHead && (
+                                      <button
+                                        onClick={() => handleRestore(client.id)}
+                                        className="px-[0.6vw] py-[0.3vw] my-[0.3vw] flex items-center justify-center bg-green-600 text-white rounded-full text-[0.85vw] hover:bg-green-700 cursor-pointer"
+                                        title="Restore"
+                                      >
+                                        <RefreshCw
+                                          size={"1.02vw"}
+                                          className="mr-[0.2vw]"
+                                        />
+                                        <span className="-mt-[0.2vw]">
+                                          Restore
+                                        </span>
+                                      </button>
+                                    )
                                   ) : (
                                     <>
                                       <button
@@ -1021,13 +1124,18 @@ const Followup = ({type = "Marketing"}) => {
                                       >
                                         <Edit size={"1.02vw"} />
                                       </button>
-                                      <button
-                                        onClick={() => handleDelete(client.id)}
-                                        className="p-[0.6vw] text-red-600 hover:bg-red-50 rounded-full transition-colors cursor-pointer"
-                                        title="Delete"
-                                      >
-                                        <Trash2 size={"1.02vw"} />
-                                      </button>
+                                      {/* Only show Delete button for Project Head */}
+                                      {isProjectHead && (
+                                        <button
+                                          onClick={() =>
+                                            handleDelete(client.id)
+                                          }
+                                          className="p-[0.6vw] text-red-600 hover:bg-red-50 rounded-full transition-colors cursor-pointer"
+                                          title="Delete"
+                                        >
+                                          <Trash2 size={"1.02vw"} />
+                                        </button>
+                                      )}
                                     </>
                                   )}
                                 </div>
@@ -1106,7 +1214,7 @@ const Followup = ({type = "Marketing"}) => {
         onSuccess={handleSuccess}
         clientData={followupClient}
         clientHistory={clientsHistory}
-        subTab={subTab}
+        subTab={getSubTabValue(subTab)}
       />
     </div>
   );

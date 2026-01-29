@@ -3,6 +3,7 @@ import { Calendar, ArrowLeft, Eye, User } from "lucide-react";
 import { MONTHS } from "./utils.jsx";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const API_BASE_URL1 = import.meta.env.VITE_API_BASE_URL1;
 
 const SalaryCalculationTab = ({
   loading,
@@ -16,18 +17,33 @@ const SalaryCalculationTab = ({
   const [salaryView, setSalaryView] = useState("months");
   const [employeeSalaries, setEmployeeSalaries] = useState([]);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [editingLeave, setEditingLeave] = useState({}); // Track which cell is being edited
+  const [designation, setDesignation] = useState("");
+
+  // Get user designation from session
+  useEffect(() => {
+    try {
+      const userDataString = sessionStorage.getItem("user");
+      if (userDataString) {
+        const userData = JSON.parse(userDataString);
+        setDesignation(userData.designation || "");
+      }
+    } catch (error) {
+      console.error("Error parsing user data:", error);
+    }
+  }, []);
 
   // 👇 Generate dynamic year range
   const getYearRange = () => {
     const currentYear = new Date().getFullYear();
-    const startYear = 2023; // Starting year
-    const endYear = currentYear + 2; // Show 2 years ahead
+    const startYear = 2023;
+    const endYear = currentYear + 2;
     const years = [];
-    
+
     for (let year = startYear; year <= endYear; year++) {
       years.push(year);
     }
-    
+
     return years;
   };
 
@@ -55,7 +71,11 @@ const SalaryCalculationTab = ({
   };
 
   useEffect(() => {
-    if (salaryView === "employees" && selectedMonthYear.month && selectedMonthYear.year) {
+    if (
+      salaryView === "employees" &&
+      selectedMonthYear.month &&
+      selectedMonthYear.year
+    ) {
       loadEmployeesWithSalary(selectedMonthYear.month, selectedMonthYear.year);
     }
   }, [refreshTrigger]);
@@ -79,12 +99,77 @@ const SalaryCalculationTab = ({
     return false;
   };
 
+  // Handle leave input change for HR designation
+  const handleLeaveInputChange = async (employeeId, field, value) => {
+    const numValue = parseFloat(value) || 0;
+    const roundedValue = Math.round(numValue * 2) / 2; // Support 0.5 increments
+
+    // Optimistically update UI first
+    setEmployeeSalaries((prev) =>
+      prev.map((emp) =>
+        emp.employeeId === employeeId
+          ? {
+              ...emp,
+              salaryData: emp.salaryData
+                ? {
+                    ...emp.salaryData,
+                    [field === "total_leave_days"
+                      ? "totalLeaveDays"
+                      : "paidLeaveDays"]: roundedValue,
+                  }
+                : {
+                    totalLeaveDays:
+                      field === "total_leave_days" ? roundedValue : 0,
+                    paidLeaveDays:
+                      field === "paid_leave_days" ? roundedValue : 0,
+                  },
+            }
+          : emp
+      )
+    );
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/salary-calculation/update-leave`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            employee_id: employeeId,
+            month: selectedMonthYear.month,
+            year: selectedMonthYear.year,
+            [field]: roundedValue,
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (data.success) {
+        showToast("Success", "Leave data updated successfully");
+      } else {
+        showToast("Error", data.error || "Failed to update leave data");
+        // Reload data on error
+        loadEmployeesWithSalary(
+          selectedMonthYear.month,
+          selectedMonthYear.year
+        );
+      }
+    } catch (error) {
+      console.error("Error updating leave:", error);
+      showToast("Error", "Failed to update leave data");
+      // Reload data on error
+      loadEmployeesWithSalary(selectedMonthYear.month, selectedMonthYear.year);
+    }
+  };
+
   const renderEmployeeCell = (data) => (
     <div className="flex items-center gap-[0.5vw]">
       <div className="w-[2.2vw] h-[2.2vw] rounded-full overflow-hidden flex-shrink-0 bg-gray-200">
         {data.profile_url ? (
           <img
-            src={`${API_BASE_URL}${data.profile_url}`}
+            src={`${API_BASE_URL1}${data.profile_url}`}
             alt={data.employeeName}
             className="w-full h-full object-cover"
             onError={(e) => {
@@ -275,19 +360,36 @@ const SalaryCalculationTab = ({
                       <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Job Role
                       </th>
-                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
-                        This Month Salary
-                      </th>
-                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
-                        View
-                      </th>
+
+                      {/* Conditional columns based on designation */}
+                      {designation === "Digital Marketing & HR" ? (
+                        <>
+                          <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                            Total Leave Days
+                          </th>
+                          <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                            Paid Leave Days
+                          </th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                            This Month Salary
+                          </th>
+                          <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                            View
+                          </th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {employeeSalaries.length === 0 ? (
                       <tr>
                         <td
-                          colSpan="7"
+                          colSpan={
+                            designation === "Digital Marketing & HR" ? "7" : "7"
+                          }
                           className="text-center py-[2vw] text-gray-500 text-[0.9vw]"
                         >
                           No employees found
@@ -322,23 +424,70 @@ const SalaryCalculationTab = ({
                               {emp.jobRole}
                             </span>
                           </td>
-                          <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] font-medium text-gray-900 border border-gray-300 text-center">
-                            {emp.hasSalary ? (
-                              `₹ ${emp.salaryData.totalSalary.toLocaleString(
-                                "en-IN"
-                              )}`
-                            ) : (
-                              <span className="text-gray-400">Not Added</span>
-                            )}
-                          </td>
-                          <td className="px-[0.7vw] py-[0.56vw] border border-gray-300 text-center">
-                            <button
-                              onClick={() => handleViewEmployee(emp)}
-                              className="p-[0.4vw] hover:bg-blue-50 rounded-lg transition"
-                            >
-                              <Eye size="1.2vw" className="text-blue-600" />
-                            </button>
-                          </td>
+
+                          {/* Conditional rendering based on designation */}
+                          {designation === "Digital Marketing & HR" ? (
+                            <>
+                              {/* Total Leave Days Input */}
+                              <td className="px-[0.7vw] py-[0.56vw] border border-gray-300 text-center">
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  value={emp.salaryData?.totalLeaveDays || 0}
+                                  onChange={(e) =>
+                                    handleLeaveInputChange(
+                                      emp.employeeId,
+                                      "total_leave_days",
+                                      e.target.value
+                                    )
+                                  }
+                                  className="w-[4vw] px-[0.4vw] py-[0.25vw] text-[0.8vw] border border-gray-300 rounded text-center focus:border-blue-500 focus:outline-none"
+                                />
+                              </td>
+
+                              {/* Paid Leave Days Input */}
+                              <td className="px-[0.7vw] py-[0.56vw] border border-gray-300 text-center">
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  value={emp.salaryData?.paidLeaveDays || 0}
+                                  onChange={(e) =>
+                                    handleLeaveInputChange(
+                                      emp.employeeId,
+                                      "paid_leave_days",
+                                      e.target.value
+                                    )
+                                  }
+                                  className="w-[4vw] px-[0.4vw] py-[0.25vw] text-[0.8vw] border border-gray-300 rounded text-center focus:border-blue-500 focus:outline-none"
+                                />
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              {/* This Month Salary */}
+                              <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] font-medium text-gray-900 border border-gray-300 text-center">
+                                {emp.hasSalary ? (
+                                  `₹ ${emp.salaryData.totalSalary.toLocaleString(
+                                    "en-IN"
+                                  )}`
+                                ) : (
+                                  <span className="text-gray-400">
+                                    Not Added
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* View Button */}
+                              <td className="px-[0.7vw] py-[0.56vw] border border-gray-300 text-center">
+                                <button
+                                  onClick={() => handleViewEmployee(emp)}
+                                  className="p-[0.4vw] hover:bg-blue-50 rounded-lg transition"
+                                >
+                                  <Eye size="1.2vw" className="text-blue-600" />
+                                </button>
+                              </td>
+                            </>
+                          )}
                         </tr>
                       ))
                     )}

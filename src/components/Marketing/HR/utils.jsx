@@ -1,7 +1,7 @@
 import React from "react";
 import { User } from "lucide-react";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL1;
 
 export const renderEmployeeCell = (data) => (
   <div className="flex items-center gap-[0.5vw]">

@@ -20,6 +20,26 @@ api.interceptors.response.use(
   }
 );
 
+// Attach current session employee id to every request so backend can enforce visibility
+api.interceptors.request.use(
+  (config) => {
+    try {
+      const userStr = sessionStorage.getItem('user');
+      if (userStr) {
+        const user = JSON.parse(userStr);
+        const empId = user.userName || user.employeeId || user.employee_id;
+        if (empId) {
+          config.headers['x-employee-id'] = empId;
+        }
+      }
+    } catch (err) {
+      // ignore
+    }
+    return config;
+  },
+  (err) => Promise.reject(err)
+);
+
 const calendarService = {
   getCurrentUser: () => {
     try {
@@ -46,8 +66,18 @@ const calendarService = {
     }
   },
 
+  getDesignations: async () => {
+    try {
+      const response = await api.get('/calendar/designations');
+      return response.data.data || [];
+    } catch (error) {
+      throw error;
+    }
+  },
+
   getAllEvents: async () => {
     try {
+      console.debug('calendarService: getAllEvents -> GET /calendar');
       const response = await api.get('/calendar');
       return response.data || [];
     } catch (error) {
@@ -66,6 +96,11 @@ const calendarService = {
 
   getEventsByDate: async (date) => {
     try {
+      if (!date) {
+        console.error('calendarService.getEventsByDate called without date');
+        throw new Error('Missing date parameter when calling getEventsByDate');
+      }
+      console.debug('calendarService: getEventsByDate', date);
       const response = await api.get(`/calendar/date/${date}`);
       return response.data || [];
     } catch (error) {
@@ -75,6 +110,11 @@ const calendarService = {
 
   getEventsByRange: async (startDate, endDate) => {
     try {
+      if (!startDate || !endDate) {
+        console.error('calendarService.getEventsByRange called without startDate or endDate', startDate, endDate);
+        throw new Error('Missing startDate or endDate when calling getEventsByRange');
+      }
+      console.debug('calendarService: getEventsByRange', startDate, endDate);
       const response = await api.get('/calendar/range', {
         params: { startDate, endDate }
       });

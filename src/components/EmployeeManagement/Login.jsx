@@ -6,6 +6,7 @@ import { Shield, Eye, EyeOff, User } from "lucide-react";
 import { useNotification } from "../NotificationContext";
 import logo from "../../assets/Fisto Logo.png";
 
+
 const LoginPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -13,6 +14,7 @@ const LoginPage = () => {
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [formData, setFormData] = useState({
     emailOrUsername: "",
     password: "",
@@ -20,25 +22,151 @@ const LoginPage = () => {
   });
   const [errors, setErrors] = useState({});
 
+
+  // Auto-login check on component mount
+  useEffect(() => {
+    checkExistingSession();
+  }, []);
+
+
   useEffect(() => {
     setMounted(true);
   }, []);
 
+
   useEffect(() => {
-    if (mounted) {
-      const emailInput = document.querySelector('input[name="emailOrUsername"]');
+    if (mounted && !isCheckingAuth) {
+      const emailInput = document.querySelector(
+        'input[name="emailOrUsername"]'
+      );
       if (emailInput) {
         setTimeout(() => emailInput.focus(), 100);
       }
     }
-  }, [mounted]);
+  }, [mounted, isCheckingAuth]);
 
+
+  // Function to check existing session and auto-login
+  const checkExistingSession = async () => {
+    setIsCheckingAuth(true);
+
+
+    try {
+      // Check localStorage first (Remember Me), then sessionStorage
+      const storedUser =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+
+
+      if (storedUser) {
+        const userData = JSON.parse(storedUser);
+
+
+        console.log(
+          "Found stored user data, attempting auto-login...",
+          userData
+        );
+
+
+        // Dispatch to Redux store
+        dispatch(setUser(userData));
+
+
+        // Navigate based on role
+        navigateByRole(userData);
+      } else {
+        // No stored credentials, show login form
+        setIsCheckingAuth(false);
+      }
+    } catch (error) {
+      console.error("Auto-login error:", error);
+      // If there's an error, clear storage and show login form
+      localStorage.removeItem("user");
+      sessionStorage.removeItem("user");
+      setIsCheckingAuth(false);
+    }
+  };
+
+
+  // Function to navigate based on user role
+  const navigateByRole = (userData) => {
+    const role =
+      userData.employeementType === "Intern"
+        ? userData.employeementType
+        : userData.designation;
+
+
+    console.log("Navigating based on role:", role);
+
+
+    switch (role?.trim()) {
+      case "Digital Marketing":
+        navigate("/marketing/dashboard");
+        break;
+
+
+      case "Digital Marketing & HR":
+        navigate("/marketing/dashboard");
+        break;
+
+
+      case "Project Head":
+        navigate("/projectHead/analytics");
+        break;
+
+
+      case "Admin":
+        navigate("/admin/dashboard");
+        break;
+
+
+      case "Intern":
+        navigate("/intern/dailyReport");
+        break;
+
+
+      case "3D":
+        navigate("/threeD");
+        break;
+
+
+      case "Management":
+        navigate("/management");
+        break;
+
+
+      case "Software Developer":
+        navigate("/softwareDeveloper");
+        break;
+
+
+      case "UI/UX":
+        navigate("/designer");
+        break;
+
+
+      default:
+        navigate("/management");
+        break;
+    }
+  };
+
+
+  // ✅ Updated handleInputChange with uppercase conversion
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
+
+
+    // Convert emailOrUsername to uppercase automatically
+    const processedValue = name === "emailOrUsername" 
+      ? value.toUpperCase() 
+      : value;
+
+
     setFormData((prev) => ({
       ...prev,
-      [name]: type === "checkbox" ? checked : value,
+      [name]: type === "checkbox" ? checked : processedValue,
     }));
+
 
     if (errors[name]) {
       setErrors((prev) => ({
@@ -48,116 +176,141 @@ const LoginPage = () => {
     }
   };
 
+
   const validateForm = () => {
     const newErrors = {};
+
 
     if (!formData.emailOrUsername.trim()) {
       newErrors.emailOrUsername = "Email or username is required";
     }
 
+
     if (!formData.password.trim()) {
       newErrors.password = "Password is required";
     }
+
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
+
   const handleSubmit = async (e) => {
-  e.preventDefault();
-  if (!validateForm()) return;
-
-  setIsLoading(true);
-
-  try {
-    const response = await fetch(
-      `${import.meta.env.VITE_API_BASE_URL}/login`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          emailOrUsername: formData.emailOrUsername,
-          password: formData.password,
-          rememberMe: formData.rememberMe,
-        }),
-      }
-    );
-
-    const result = await response.json();
-
-    if (result.status) {
-      setIsLoading(false);
-
-      notify({
-        title: "Success",
-        message: `${result.message}`,
-      });
-
-      const userData = {
-        employeeName: result.data.employeeName,
-        userName: result.data.userName,
-        emailOfficial: result.data.emailOfficial,
-        designation: result.data.designation,
-        teamHead: result.data.teamHead,
-        profile: result.data.profile || null,
-      };
-
-      // Dispatch to Redux store
-      dispatch(setUser(userData));
-
-      // Also save to localStorage/sessionStorage for persistence
-      if (formData.rememberMe) {
-        localStorage.setItem("user", JSON.stringify(userData));
-      } else {
-        sessionStorage.setItem("user", JSON.stringify(userData));
-      }
-
-      // ---------- NAVIGATE BASED ON DESIGNATION ----------
-      const role = (result.data.designation || "").trim();
-
-      switch (role) {
-        case "Marketing":
-          navigate("/marketing/dashboard");
-          break;
-
-        case "Project Head":
-          // ensure your route path is spelled the same in App routes (addReports vs addReport)
-          navigate("/projectHead/analytics");
-          break;
-
-        case "Admin":
-          navigate("/admin/dashboard");
-          break;
-
-        case "Design":
-          navigate("/design");
-          break;
-
-        case "3D":
-          navigate("/threeD");
-          break;
-
-        case "Management":
-          navigate("/management");
-          break;
-
-        default:
-          // fallback to management if unknown role
-          navigate("/management");
-          break;
-      }
-      // --------------------------------------------------
-    } else {
-      setIsLoading(false);
-      setErrors({
-        general: result.message || "Login failed. Please try again.",
-      });
+    e.preventDefault();
+    // Notify UI that sign-in was clicked (opens notifications modal immediately)
+    try {
+      window.dispatchEvent(
+        new CustomEvent("user-signin-clicked", { detail: { emailOrUsername: formData.emailOrUsername } })
+      );
+    } catch (err) {
+      console.warn("Failed to dispatch user-signin-clicked event:", err);
     }
-  } catch (error) {
-    setIsLoading(false);
-    setErrors({ general: "Login failed. Please try again." });
+    if (!validateForm()) return;
+
+
+    setIsLoading(true);
+
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/login`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            emailOrUsername: formData.emailOrUsername,
+            password: formData.password,
+            rememberMe: formData.rememberMe,
+          }),
+        }
+      );
+
+
+      const result = await response.json();
+
+
+      if (result.status) {
+        setIsLoading(false);
+
+
+        notify({
+          title: "Success",
+          message: `${result.message}`,
+        });
+
+
+        const userData = {
+          employeeName: result.data.employeeName,
+          userName: result.data.userName,
+          emailOfficial: result.data.emailOfficial,
+          designation: result.data.designation,
+          teamHead: result.data.teamHead,
+          profile: result.data.profile || null,
+          employeementType: result.data.employmentType,
+        };
+
+
+        // Dispatch to Redux store
+        dispatch(setUser(userData));
+
+
+        // ✅ ALWAYS save to sessionStorage (for current session)
+        sessionStorage.setItem("user", JSON.stringify(userData));
+
+        // ✅ Save to localStorage ONLY if Remember Me is checked (for persistence)
+        if (formData.rememberMe) {
+          localStorage.setItem("user", JSON.stringify(userData));
+        } else {
+          // Clear localStorage if Remember Me is not checked
+          localStorage.removeItem("user");
+        }
+
+        // Notify other parts of the app (socket service) that a user just logged in
+        try {
+          window.dispatchEvent(
+            new CustomEvent("user-logged-in", { detail: userData })
+          );
+        } catch (err) {
+          console.warn("Failed to dispatch user-logged-in event:", err);
+        }
+
+        // Mark that we just logged in so components mounted after navigation can act
+        try {
+          sessionStorage.setItem("justLoggedIn", "1");
+        } catch (err) {
+          /* ignore */
+        }
+
+        console.log(result.data);
+
+
+        // Navigate based on role
+        navigateByRole(userData);
+      } else {
+        setIsLoading(false);
+        setErrors({
+          general: result.message || "Login failed. Please try again.",
+        });
+      }
+    } catch (error) {
+      setIsLoading(false);
+      setErrors({ general: "Login failed. Please try again." });
+    }
+  };
+
+
+  // Show loading screen while checking authentication
+  if (isCheckingAuth) {
+    return (
+      <div className="w-full h-screen flex items-center justify-center bg-gradient-to-br from-black via-black to-black">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-white border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-white text-lg">Loading...</p>
+        </div>
+      </div>
+    );
   }
-};
 
 
   return (
@@ -182,7 +335,8 @@ const LoginPage = () => {
         </div>
       </div>
 
-      <div className="relative z-10 w-full max-w-[28%] ">
+
+      <div className="relative z-10 w-full max-w-[28%]">
         <div
           className={`transition-all duration-1000 ${
             mounted
@@ -198,16 +352,18 @@ const LoginPage = () => {
               </p>
             </div>
 
+
             {errors.general && (
               <div className="bg-red-50 border border-red-200 rounded-lg p-[0.4vw] mb-[0.9vw]">
                 <p className="text-red-600 text-[0.9vw]">{errors.general}</p>
               </div>
             )}
 
+
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="relative group">
                 <label className="block text-[0.9vw] font-medium text-gray-700 mb-[0.6vw]">
-                  Emp ID or Email *
+                  Employee ID *
                 </label>
                 <div className="relative">
                   <User
@@ -233,6 +389,7 @@ const LoginPage = () => {
                   </p>
                 )}
               </div>
+
 
               <div className="relative group">
                 <label className="block text-[0.9vw] font-medium text-gray-700 mb-[0.6vw]">
@@ -270,6 +427,7 @@ const LoginPage = () => {
                 )}
               </div>
 
+
               <div className="flex items-center justify-between">
                 <label className="flex items-center cursor-pointer">
                   <input
@@ -277,19 +435,14 @@ const LoginPage = () => {
                     name="rememberMe"
                     checked={formData.rememberMe}
                     onChange={handleInputChange}
-                    className="w-[1.2vw] h-[1.2vw] text-black border-gray-300 rounded "
+                    className="w-[1.2vw] h-[1.2vw] text-black border-gray-300 rounded"
                   />
                   <span className="ml-[0.5vw] text-[0.9vw] text-gray-700">
                     Remember me
                   </span>
                 </label>
-                <button
-                  type="button"
-                  className="text-[0.9vw] text-black hover:text-gray-400 transition-colors cursor-pointer"
-                >
-                  Forgot password?
-                </button>
               </div>
+
 
               <button
                 type="submit"
@@ -312,5 +465,6 @@ const LoginPage = () => {
     </div>
   );
 };
+
 
 export default LoginPage;

@@ -1,8 +1,11 @@
 import React from 'react'
+import HRR from "../Marketing/HR"
 
 const HR = () => {
   return (
-    <div></div>
+    <div>
+      <HRR />
+    </div>
   )
 }
 

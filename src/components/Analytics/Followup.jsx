@@ -11,7 +11,7 @@ import {
   YAxis,
   CartesianGrid,
 } from "recharts";
-import { Users, Phone, PhoneCall, Download } from "lucide-react";
+import { Users, Phone, PhoneCall, Download, Clock } from "lucide-react";
 import ExportToCSV from "./ExportToCSV";
 import ExportToPDF from "./ExportToPDF";
 
@@ -179,10 +179,30 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
   const [reportFromDate, setReportFromDate] = useState("");
   const [reportToDate, setReportToDate] = useState("");
   const [reportStatusFilter, setReportStatusFilter] = useState("all");
+  const [reportSearchTerm, setReportSearchTerm] = useState("");
+  const [reportNextFollowupDate, setReportNextFollowupDate] = useState("");
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFormat, setExportFormat] = useState({ pdf: false, csv: false });
 
+   const [overviewFromDate, setOverviewFromDate] = useState("");
+  const [overviewToDate, setOverviewToDate] = useState("")
+
   const API_URL = import.meta.env.VITE_API_BASE_URL;
+
+// Helper function to parse date strings
+const parseDate = (dateString) => {
+  if (!dateString) return null;
+  // Try YYYY-MM-DD format
+  const d1 = new Date(dateString);
+  if (!isNaN(d1.getTime())) return d1;
+  // Try DD-MM-YYYY format
+  const parts = dateString.split('-');
+  if (parts.length === 3) {
+    const d2 = new Date(parts[2], parts[1] - 1, parts[0]);
+    if (!isNaN(d2.getTime())) return d2;
+  }
+  return null;
+};
 
   const getEmployeeId = () => {
     if (propEmployeeId !== undefined) {
@@ -216,10 +236,10 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
     setToDate(lastDay.toISOString().split("T")[0]);
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    fetchAnalyticsOverview();
-  }, [propEmployeeId]);
+ useEffect(() => {
+  setLoading(true);
+  fetchAnalyticsOverview();
+}, [overviewFromDate, overviewToDate, propEmployeeId]);
 
   // Fetch timeline when dates change
   useEffect(() => {
@@ -234,26 +254,35 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
     }
   }, [subTab, propEmployeeId]);
 
-  const fetchAnalyticsOverview = async () => {
-    try {
-      const employeeId = getEmployeeId();
+const fetchAnalyticsOverview = async () => {
+  try {
+    const employeeId = getEmployeeId();
 
-      const url = employeeId
-        ? `${API_URL}/marketing/analytics/overview?employee_id=${employeeId}`
-        : `${API_URL}/marketing/analytics/overview`;
-
-      const response = await fetch(url);
-      const result = await response.json();
-
-      if (result.success) {
-        setAnalyticsData(result.data);
-      }
-    } catch (error) {
-      console.error("❌ Error fetching analytics:", error);
-    } finally {
-      setLoading(false);
+    // BUILD URL WITH DATE PARAMETERS
+    let url = `${API_URL}/marketing/analytics/overview`;
+    
+    const params = new URLSearchParams();
+    if (overviewFromDate) params.append('from_date', overviewFromDate);
+    if (overviewToDate) params.append('to_date', overviewToDate);
+    if (employeeId) params.append('employee_id', employeeId);
+    
+    const queryString = params.toString();
+    if (queryString) {
+      url += `?${queryString}`;
     }
-  };
+
+    const response = await fetch(url);
+    const result = await response.json();
+
+    if (result.success) {
+      setAnalyticsData(result.data);
+    }
+  } catch (error) {
+    console.error("❌ Error fetching analytics:", error);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const fetchTimelineData = async () => {
     try {
@@ -289,16 +318,6 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
 
       if (result.success && Array.isArray(result.data)) {
         setReportData(result.data);
-
-        if (result.data.length > 0) {
-          const dates = result.data.map(
-            (r) => new Date(r.followupDate || r.created_at)
-          );
-          const min = new Date(Math.min(...dates));
-          const max = new Date(Math.max(...dates));
-          setReportFromDate(min.toISOString().split("T")[0]);
-          setReportToDate(max.toISOString().split("T")[0]);
-        }
       }
     } catch (err) {
       console.error("❌ Report fetch error:", err);
@@ -325,6 +344,7 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
   const totalFirstFollowUp = analyticsData?.firstFollowup?.total || 0;
   const totalSecondFollowUp = analyticsData?.secondFollowup?.total || 0;
   const totalCustomers = analyticsData?.totalCustomers || 0;
+  const totalNotStarted = analyticsData?.notStarted?.total || 0;
 
   // Get date range label
   const startLabel = fromDate
@@ -345,38 +365,68 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
 
   const filteredReportData = useMemo(() => {
     return reportData.filter((row) => {
-      const rowDate = new Date(row.followupDate || row.created_at);
+      const rowDate = parseDate(row.followupDate) || parseDate(row.created_at);
       const from = reportFromDate ? new Date(reportFromDate) : null;
       const to = reportToDate ? new Date(reportToDate) : null;
 
       const dateOk =
-        (!from || rowDate >= from) &&
+        (!from || (rowDate && rowDate >= from)) &&
         (!to ||
-          rowDate <=
-            new Date(
-              to.getFullYear(),
-              to.getMonth(),
-              to.getDate(),
-              23,
-              59,
-              59
-            ));
+          (rowDate &&
+            rowDate <=
+              new Date(
+                to.getFullYear(),
+                to.getMonth(),
+                to.getDate(),
+                23,
+                59,
+                59
+              )));
 
-      const statusOk =
-        reportStatusFilter === "all" || row.status === reportStatusFilter;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const isMissed = row.nextFollowupDate && parseDate(row.nextFollowupDate) && parseDate(row.nextFollowupDate) < today;
 
-      return dateOk && statusOk;
+      let statusOk = false;
+      if (reportStatusFilter === "all") {
+        statusOk = true;
+      } else if (reportStatusFilter === "not_started") {
+        statusOk = !row.status || row.status === null || row.status === "";
+      } else if (reportStatusFilter === "missed_first") {
+        statusOk = (row.status === "first_followup" || row.status === "not_reachable" || row.status === "not_available" || row.status === "not_interested") && isMissed;
+      } else if (reportStatusFilter === "missed_second") {
+        statusOk = row.status === "second_followup" && isMissed;
+      } else {
+        statusOk = row.status === reportStatusFilter;
+      }
+
+      const searchOk =
+        !reportSearchTerm ||
+        row.company_name?.toLowerCase().includes(reportSearchTerm.toLowerCase()) ||
+        row.customer_name?.toLowerCase().includes(reportSearchTerm.toLowerCase()) ||
+        row.industry_type?.toLowerCase().includes(reportSearchTerm.toLowerCase()) ||
+        row.city?.toLowerCase().includes(reportSearchTerm.toLowerCase()) ||
+        row.state?.toLowerCase().includes(reportSearchTerm.toLowerCase()) ||
+        row.contactName?.toLowerCase().includes(reportSearchTerm.toLowerCase());
+
+      const nextDateOk =
+        !reportNextFollowupDate ||
+        (row.nextFollowupDate &&
+          parseDate(row.nextFollowupDate) &&
+          parseDate(row.nextFollowupDate) >= new Date(reportNextFollowupDate));
+
+      return dateOk && statusOk && searchOk && nextDateOk;
     });
-  }, [reportData, reportFromDate, reportToDate, reportStatusFilter]);
+  }, [reportData, reportFromDate, reportToDate, reportStatusFilter, reportSearchTerm, reportNextFollowupDate]);
 
   const handleExport = () => {
     const fileName = "Followup_Report";
 
     const rows = filteredReportData.map((row, index) => ({
       sno: index + 1,
-      date: new Date(row.followupDate || row.created_at).toLocaleDateString(
-        "en-GB"
-      ),
+      date: (parseDate(row.followupDate) || parseDate(row.created_at))
+        ? (parseDate(row.followupDate) || parseDate(row.created_at)).toLocaleDateString("en-GB")
+        : "-",
       company: row.company_name,
       customer: row.customer_name,
       industry: row.industry_type,
@@ -386,6 +436,9 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
         ? `${row.contactName} (${row.contactNumber || "-"})`
         : "-",
       designation: row.designation || "-",
+      nextFollowupDate: parseDate(row.nextFollowupDate)
+        ? parseDate(row.nextFollowupDate).toLocaleDateString("en-GB")
+        : "-",
       status: row.statusLabel,
     }));
 
@@ -421,7 +474,42 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
         <h2 className="text-[1.1vw] font-semibold text-gray-800">
           {subTab === "overview" ? "Calls Analysis" : "Calls Report"}
         </h2>
-
+        
+         {subTab === "overview" && (
+          <div className="flex items-center gap-[0.4vw] bg-slate-100 rounded-lg px-[0.6vw] py-[0.3vw]">
+            <span className="text-[0.85vw] text-gray-600 font-medium">From</span>
+            <input
+              type="date"
+              className="border border-gray-300 rounded-lg px-[0.4vw] py-[0.1vw] text-[0.85vw] focus:outline-none focus:ring-1 focus:ring-sky-500"
+              value={overviewFromDate}
+              onChange={(e) => setOverviewFromDate(e.target.value)}
+              max={overviewToDate || new Date().toISOString().split("T")[0]}
+            />
+            <span className="text-[0.85vw] text-gray-600 font-medium ml-[0.6vw]">To</span>
+            <input
+              type="date"
+              className="border border-gray-300 rounded-lg px-[0.4vw] py-[0.1vw] text-[0.85vw] focus:outline-none focus:ring-1 focus:ring-sky-500"
+              value={overviewToDate}
+              onChange={(e) => setOverviewToDate(e.target.value)}
+              min={overviewFromDate}
+              max={new Date().toISOString().split("T")[0]}
+            />
+            {/* Clear button */}
+            {(overviewFromDate || overviewToDate) && (
+              <button
+                onClick={() => {
+                  setOverviewFromDate("");
+                  setOverviewToDate("");
+                }}
+                className="ml-[0.6vw] text-[0.75vw] text-sky-600 hover:text-sky-800 font-medium cursor-pointer"
+                title="Clear date filter"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
+        
         <div className="bg-slate-100 rounded-full p-[0.35vw] flex gap-[0.35vw]">
           {["overview", "report"].map((key) => (
             <button
@@ -445,7 +533,7 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
           /* OVERVIEW TAB */
           <div className="w-full min-h-full flex flex-col gap-[1.5vh]">
             {/* Cards */}
-            <div className="grid grid-cols-3 gap-[1.2vw]">
+            <div className="grid grid-cols-4 gap-[1.2vw]">
               <div className="bg-gradient-to-br from-sky-100 to-sky-200 rounded-xl p-[1.3vw] shadow-sm border border-sky-100">
                 <div className="flex items-center justify-between">
                   <div>
@@ -458,6 +546,22 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                   </div>
                   <div className="bg-white/70 p-[0.8vw] rounded-full">
                     <Users className="w-[2vw] h-[2vw] text-sky-600" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-gray-100 to-gray-200 rounded-xl p-[1.3vw] shadow-sm border border-gray-100">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-[0.85vw] text-gray-700 font-medium">
+                      Not Started
+                    </p>
+                    <h2 className="text-[2.2vw] font-bold text-gray-900 mt-[0.45vw]">
+                      {totalNotStarted}
+                    </h2>
+                  </div>
+                  <div className="bg-white/70 p-[0.8vw] rounded-full">
+                    <Clock className="w-[2vw] h-[2vw] text-gray-600" />
                   </div>
                 </div>
               </div>
@@ -647,88 +751,115 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
 
                 <div className="w-full">
                   {timelineData.length > 0 ? (
-                   <ResponsiveContainer width="100%" height={420}>
-  <AreaChart 
-    data={timelineData}
-    margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
-  >
-    <defs>
-      <linearGradient id="colorLead" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="5%" stopColor="#34D399" stopOpacity={0.3} />
-        <stop offset="95%" stopColor="#34D399" stopOpacity={0.05} />
-      </linearGradient>
-      <linearGradient id="colorDrop" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="5%" stopColor="#FCD34D" stopOpacity={0.3} />
-        <stop offset="95%" stopColor="#FCD34D" stopOpacity={0.05} />
-      </linearGradient>
-    </defs>
+                    <ResponsiveContainer width="100%" height={420}>
+                      <AreaChart
+                        data={timelineData}
+                        margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient
+                            id="colorLead"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop
+                              offset="5%"
+                              stopColor="#34D399"
+                              stopOpacity={0.3}
+                            />
+                            <stop
+                              offset="95%"
+                              stopColor="#34D399"
+                              stopOpacity={0.05}
+                            />
+                          </linearGradient>
+                          <linearGradient
+                            id="colorDrop"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop
+                              offset="5%"
+                              stopColor="#FCD34D"
+                              stopOpacity={0.3}
+                            />
+                            <stop
+                              offset="95%"
+                              stopColor="#FCD34D"
+                              stopOpacity={0.05}
+                            />
+                          </linearGradient>
+                        </defs>
 
-    <CartesianGrid
-      strokeDasharray="3 3"
-      stroke="#E5E7EB"
-      vertical={false}
-    />
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke="#E5E7EB"
+                          vertical={false}
+                        />
 
-    {/* UPDATED: X-axis with no padding */}
-    <XAxis
-      dataKey="dateLabel"
-      tick={{ fill: "#6B7280", fontSize: "0.7vw" }}
-      tickLine={{ stroke: "#E5E7EB" }}
-      axisLine={{ stroke: "#E5E7EB" }}
-      angle={-45}
-      textAnchor="end"
-      height={80}
-      interval={0}
-      tickMargin={8}
-      padding={{ left: 0, right: 0 }}
-      scale="point"
-    />
+                        {/* UPDATED: X-axis with no padding */}
+                        <XAxis
+                          dataKey="dateLabel"
+                          tick={{ fill: "#6B7280", fontSize: "0.7vw" }}
+                          tickLine={{ stroke: "#E5E7EB" }}
+                          axisLine={{ stroke: "#E5E7EB" }}
+                          angle={-45}
+                          textAnchor="end"
+                          height={80}
+                          interval={0}
+                          tickMargin={8}
+                          padding={{ left: 0, right: 0 }}
+                          scale="point"
+                        />
 
-    <YAxis
-      ticks={[0, 25, 50, 75, 100]}
-      domain={[0, 100]}
-      tickFormatter={(v) => `${v}%`}
-      tick={{ fill: "#6B7280", fontSize: "0.85vw" }}
-      tickLine={false}
-      axisLine={{ stroke: "#E5E7EB" }}
-    />
+                        <YAxis
+                          ticks={[0, 25, 50, 75, 100]}
+                          domain={[0, 100]}
+                          tickFormatter={(v) => `${v}%`}
+                          tick={{ fill: "#6B7280", fontSize: "0.85vw" }}
+                          tickLine={false}
+                          axisLine={{ stroke: "#E5E7EB" }}
+                        />
 
-    <Tooltip content={<TimelineTooltip />} />
+                        <Tooltip content={<TimelineTooltip />} />
 
-    <Area
-      type="monotone"
-      dataKey="completed"
-      name="Lead"
-      stroke="#10B981"
-      strokeWidth={2.5}
-      fill="url(#colorLead)"
-      dot={{
-        stroke: "#10B981",
-        strokeWidth: 2,
-        r: 3,
-        fill: "white",
-      }}
-      activeDot={{ r: 5, fill: "#10B981" }}
-    />
+                        <Area
+                          type="monotone"
+                          dataKey="completed"
+                          name="Lead"
+                          stroke="#10B981"
+                          strokeWidth={2.5}
+                          fill="url(#colorLead)"
+                          dot={{
+                            stroke: "#10B981",
+                            strokeWidth: 2,
+                            r: 3,
+                            fill: "white",
+                          }}
+                          activeDot={{ r: 5, fill: "#10B981" }}
+                        />
 
-    <Area
-      type="monotone"
-      dataKey="delayed"
-      name="Drop"
-      stroke="#F59E0B"
-      strokeWidth={2.5}
-      fill="url(#colorDrop)"
-      dot={{
-        stroke: "#F59E0B",
-        strokeWidth: 2,
-        r: 3,
-        fill: "white",
-      }}
-      activeDot={{ r: 5, fill: "#F59E0B" }}
-    />
-  </AreaChart>
-</ResponsiveContainer>
-
+                        <Area
+                          type="monotone"
+                          dataKey="delayed"
+                          name="Drop"
+                          stroke="#F59E0B"
+                          strokeWidth={2.5}
+                          fill="url(#colorDrop)"
+                          dot={{
+                            stroke: "#F59E0B",
+                            strokeWidth: 2,
+                            r: 3,
+                            fill: "white",
+                          }}
+                          activeDot={{ r: 5, fill: "#F59E0B" }}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
                   ) : (
                     <div className="flex items-center justify-center h-[420px] text-gray-400">
                       <p className="text-[1vw]">No timeline data available</p>
@@ -742,8 +873,8 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
           /* REPORT TAB - Same as before */
           <div className="w-full h-full flex flex-col gap-[0.8vw]">
             {/* Filters + Export */}
-            <div className="flex items-center justify-between px-[0.8vw] py-[0.6vw] bg-white rounded-xl border border-gray-200">
-              <div className="flex items-center gap-[1vw]">
+            <div className="flex items-start justify-between px-[0.8vw] py-[0.6vw] bg-white rounded-xl border border-gray-200 gap-[1vw]">
+              <div className="flex flex-wrap items-center gap-[1vw] flex-1">
                 <div className="flex items-center gap-[0.4vw]">
                   <span className="text-[0.85vw] text-gray-600 font-medium">
                     From
@@ -775,6 +906,7 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                     onChange={(e) => setReportStatusFilter(e.target.value)}
                   >
                     <option value="all">All Clients</option>
+                    <option value="not_started">Not Started</option>
                     <option value="converted">Lead</option>
                     <option value="first_followup">Follow Up</option>
                     <option value="second_followup">Second Follow Up</option>
@@ -786,13 +918,40 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                       Not Interested / Not Needed
                     </option>
                     <option value="droped">Drop</option>
+                    {/* <option value="missed_first">First Followup Missed</option>
+                    <option value="missed_second">Second Followup Missed</option> */}
                   </select>
+                </div>
+
+                <div className="flex items-center gap-[0.4vw]">
+                  <span className="text-[0.85vw] text-gray-600 font-medium">
+                    Search
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Search Company, Customer, Industry, City, State, Contact..."
+                    className="border border-gray-300 rounded-lg px-[0.6vw] py-[0.3vw] text-[0.85vw] focus:outline-none focus:ring-2 focus:ring-sky-500 w-[15vw] min-w-[200px]"
+                    value={reportSearchTerm}
+                    onChange={(e) => setReportSearchTerm(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex items-center gap-[0.4vw]">
+                  <span className="text-[0.85vw] text-gray-600 font-medium">
+                    Next Follow up Date
+                  </span>
+                  <input
+                    type="date"
+                    className="border border-gray-300 rounded-lg px-[0.6vw] py-[0.3vw] text-[0.85vw] focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    value={reportNextFollowupDate}
+                    onChange={(e) => setReportNextFollowupDate(e.target.value)}
+                  />
                 </div>
               </div>
 
               <button
                 onClick={() => setShowExportModal(true)}
-                className="flex items-center gap-[0.5vw] px-[1vw] py-[0.4vw] bg-sky-500 text-white rounded-lg text-[0.85vw] font-medium hover:bg-sky-600 transition-colors cursor-pointer"
+                className="flex items-center gap-[0.5vw] px-[1vw] py-[0.4vw] bg-sky-500 text-white rounded-lg text-[0.85vw] font-medium hover:bg-sky-600 transition-colors cursor-pointer flex-shrink-0"
               >
                 <Download size={"1vw"} />
                 Export
@@ -832,6 +991,9 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                       Designation
                     </th>
                     <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                      Next Follow up Date
+                    </th>
+                    <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                       Status
                     </th>
                   </tr>
@@ -840,7 +1002,7 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                   {reportLoading ? (
                     <tr>
                       <td
-                        colSpan={10}
+                        colSpan={11}
                         className="text-center py-[2vw] text-gray-500"
                       >
                         Loading...
@@ -849,7 +1011,7 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                   ) : filteredReportData.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={10}
+                        colSpan={11}
                         className="text-center py-[2vw] text-gray-500"
                       >
                         No data available for selected filters
@@ -858,16 +1020,18 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                   ) : (
                     filteredReportData.map((row, index) => (
                       <tr
-                        key={row.clientID}
+                        key={`${row.clientID}-${
+                          row.followupDate || row.created_at
+                        }-${index}`}
                         className="hover:bg-gray-50 transition-colors"
                       >
                         <td className="px-[0.7vw] py-[0.56vw] text-[0.85vw] text-center text-gray-900 border border-gray-300">
                           {index + 1}
                         </td>
                         <td className="px-[0.7vw] py-[0.56vw] text-[0.85vw] text-center text-gray-900 border border-gray-300">
-                          {new Date(
-                            row.followupDate || row.created_at
-                          ).toLocaleDateString("en-GB")}
+                          {parseDate(row.followupDate) || parseDate(row.created_at)
+                            ? (parseDate(row.followupDate) || parseDate(row.created_at)).toLocaleDateString("en-GB")
+                            : "-"}
                         </td>
                         <td className="px-[0.7vw] py-[0.56vw] text-[0.85vw] text-gray-900 border border-gray-300">
                           {row.company_name}
@@ -891,6 +1055,11 @@ const Followup = ({ employeeId: propEmployeeId = undefined }) => {
                         </td>
                         <td className="px-[0.7vw] py-[0.56vw] text-[0.85vw] text-gray-600 border border-gray-300">
                           {row.designation || "-"}
+                        </td>
+                        <td className="px-[0.7vw] py-[0.56vw] text-[0.85vw] text-center text-gray-600 border border-gray-300">
+                          {parseDate(row.nextFollowupDate)
+                            ? parseDate(row.nextFollowupDate).toLocaleDateString("en-GB")
+                            : "-"}
                         </td>
                         <td className="px-[0.7vw] py-[0.56vw] text-center border border-gray-300">
                           <span

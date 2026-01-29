@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, History, Calendar, ArrowLeft, Plus } from "lucide-react";
+import { X, History, Calendar, ArrowLeft, Plus, PhoneCall } from "lucide-react";
 import { useNotification } from "../NotificationContext";
 import { useConfirm } from "../ConfirmContext";
 
@@ -11,6 +11,8 @@ const FollowupModal = ({
   clientHistory,
   subTab,
 }) => {
+
+  console.log(clientData)
   const { notify } = useNotification();
   const confirm = useConfirm();
   const [selectedContacts, setSelectedContacts] = useState("");
@@ -206,6 +208,7 @@ const FollowupModal = ({
           shareViaEmail: shareViaEmail,
           shareViaWhatsApp: shareViaWhatsApp,
           subTab: subTab,
+          following:clientData.following
         }),
       });
 
@@ -269,6 +272,7 @@ const FollowupModal = ({
       not_available: "Not Available",
       not_interested: "Not Interested / Not Needed",
       not_reachable: "Not Picking / Not Reachable",
+      converted:"Lead",
     };
     return statusMap[status] || status;
   };
@@ -460,7 +464,7 @@ const FollowupModal = ({
                     </thead>
                     <tbody>
                       {clientData.contactPersons &&
-                      clientData.contactPersons.length > 0 ? (
+                      clientData.contactPersons.length > 0 && subTab !== "not_available" ? (
                         clientData.contactPersons.map((contact) => (
                           <tr
                             key={contact.id}
@@ -600,9 +604,27 @@ const FollowupModal = ({
                             <span className="font-medium text-gray-700">
                               Contact:
                             </span>
-                            <span className="ml-[0.3vw] text-gray-900">
-                              {contact.contactNumber}
-                            </span>
+                            {contact.contactNumber ? (
+                              <a
+                                href={`tel:${contact.contactNumber.replace(
+                                  /\s+/g,
+                                  ""
+                                )}`}
+                                aria-label={`Call ${contact.name}`}
+                                className="ml-[0.3vw] text-gray-900 inline-flex items-center gap-[0.4vw] hover:text-blue-600"
+                              >
+                                <span>{contact.contactNumber}</span>
+
+                                <span className="flex gap-[0.6vw] items-center ml-[1vw] px-[0.7vw] py-[0.2vw] bg-blue-500 rounded-full hover:bg-blue-200 transition-colors cursor-pointer text-white text-[0.9vw]">
+                                  {" "}
+                                 <PhoneCall size={'1vw'} className="text-white" /> Call now
+                                </span>
+                              </a>
+                            ) : (
+                              <span className="ml-[0.3vw] text-gray-900">
+                                -
+                              </span>
+                            )}
                           </div>
                           <div>
                             <span className="font-medium text-gray-700">

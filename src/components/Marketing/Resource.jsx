@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Plus, Save, Trash2, Search, Edit, ChevronLeft, ChevronRight, Copy } from "lucide-react";
+import { Plus, Save, Trash2, Edit, ChevronLeft, ChevronRight, Copy } from "lucide-react";
 import Notification from "../ToastProp";
+import SearchIcon from "../../assets/Marketing/search.webp";
 
-const ITEMS_PER_PAGE = 10;
+const ITEMS_PER_PAGE = 9;
 const API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL}/marketing-resources`;
 
 const Resource = () => {
@@ -20,6 +21,8 @@ const Resource = () => {
   const [notification, setNotification] = useState(null);
   
   const scrollContainerRef = useRef(null);
+
+  const resourceCategories = ["SEO", "SMM", "CM", "Others"];
 
   const getLoggedInUser = () => {
     const raw = sessionStorage.getItem("user");
@@ -57,7 +60,6 @@ const Resource = () => {
       await navigator.clipboard.writeText(link);
       showNotification('Success', 'Link copied to clipboard!');
     } catch (err) {
-      // Fallback for older browsers
       const textArea = document.createElement("textarea");
       textArea.value = link;
       document.body.appendChild(textArea);
@@ -85,7 +87,7 @@ const Resource = () => {
     }
   };
 
-  // Load data from backend (no employee_id filter for global access)
+  // Load data from backend
   useEffect(() => {
     const fetchResources = async () => {
       try {
@@ -101,6 +103,7 @@ const Resource = () => {
           const formattedRows = data.data.map(item => ({
             id: item.id,
             date: item.date,
+            resourceCategory: item.resource_category || "Others",
             linkName: item.link_name,
             linkDescription: item.link_description,
             link: item.link,
@@ -135,7 +138,8 @@ const Resource = () => {
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(row =>
         row.linkName?.toLowerCase().includes(query) ||
-        row.linkDescription?.toLowerCase().includes(query)
+        row.linkDescription?.toLowerCase().includes(query) ||
+        row.resourceCategory?.toLowerCase().includes(query)
       );
     }
 
@@ -159,6 +163,7 @@ const Resource = () => {
     const newRow = {
       id: Date.now(),
       date: getCurrentDateTime(),
+      resourceCategory: "Others",
       linkName: "",
       linkDescription: "",
       link: "",
@@ -181,6 +186,11 @@ const Resource = () => {
     if (!row) return;
 
     // Validation
+    if (!row.resourceCategory || !row.resourceCategory.trim()) {
+      showNotification('Warning', 'Please select a Category');
+      return;
+    }
+
     if (!row.linkName || !row.linkName.trim()) {
       showNotification('Warning', 'Please enter Link Name');
       return;
@@ -198,6 +208,7 @@ const Resource = () => {
       const isNew = typeof id === 'number' && id > 1000000000000;
 
       const payload = {
+        resource_category: row.resourceCategory.trim(),
         link_name: row.linkName.trim(),
         link_description: row.linkDescription?.trim() || '',
         link: row.link.trim(),
@@ -220,6 +231,7 @@ const Resource = () => {
         const savedResource = {
           id: data.data.id,
           date: data.data.date,
+          resourceCategory: data.data.resource_category || "Others",
           linkName: data.data.link_name,
           linkDescription: data.data.link_description,
           link: data.data.link,
@@ -347,9 +359,9 @@ const Resource = () => {
                   setSearchQuery("");
                   setSelectedDate("");
                 }}
-                className={`px-[1.2vw] cursor-pointer font-medium text-[0.80vw] whitespace-nowrap transition-colors ${
+                className={`px-[1.2vw] cursor-pointer font-medium text-[0.85vw] whitespace-nowrap transition-colors ${
                   subTab === t.key
-                    ? "border-b-[0.2vw] border-blue-600 text-blue-600"
+                    ? "border-b-2 border-blue-600 text-blue-600"
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
@@ -361,59 +373,55 @@ const Resource = () => {
 
         {/* Content */}
         <div className="bg-white rounded-xl shadow-sm h-[92%] flex flex-col">
-          {/* Toolbar */}
-          <div className="flex items-center justify-end gap-[0.8vw] p-[0.8vw] h-[10%] flex-shrink-0">
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-[0.8vw] py-[0.6vw] border border-gray-300 rounded-lg text-[0.85vw] focus:outline-none focus:border-blue-500"
-            />
-
-            <div className="relative">
-              <Search
-                size={16}
-                className="absolute left-[0.6vw] top-1/2 transform -translate-y-1/2 text-gray-400"
-              />
-              <input
-                type="text"
-                placeholder="Search by name or description..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-[2vw] pr-[0.8vw] py-[0.6vw] border border-gray-300 rounded-lg text-[0.85vw] w-[18vw] focus:outline-none focus:border-blue-500"
-              />
+          {/* Header bar */}
+          <div className="flex items-center justify-between p-[0.8vw] h-[10%] flex-shrink-0">
+            <div className="flex items-center gap-[0.5vw]">
+              <span className="font-medium text-[0.95vw] text-gray-800">
+                All Resources
+              </span>
+              <span className="text-[0.85vw] text-gray-500">
+                ({filteredRows.length})
+              </span>
             </div>
-
-            <button
-              onClick={handleAddRow}
-              className="px-[1vw] py-[0.6vw] flex items-center gap-[0.5vw] bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-[0.85vw] font-medium"
-            >
-              <Plus size={16} />
-              Add
-            </button>
+            <div className="flex items-center gap-[0.7vw]">
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="px-[0.8vw] py-[0.24vw] rounded-full text-[0.9vw] bg-gray-200 focus:ring-blue-500 focus:border-blue-500"
+              />
+              <div className="relative">
+                <img
+                  src={SearchIcon}
+                  alt=""
+                  className="w-[1.3vw] h-[1.3vw] absolute left-[0.5vw] top-1/2 transform -translate-y-1/2 text-gray-400"
+                />
+                <input
+                  type="text"
+                  placeholder="Search resources..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-[2.3vw] pr-[1vw] py-[0.24vw] rounded-full text-[0.9vw] bg-gray-200 focus:ring-blue-500 focus:border-blue-500"
+                />
+              </div>
+              <button
+                onClick={handleAddRow}
+                className="px-[0.8vw] py-[0.4vw] bg-black text-white rounded-full hover:bg-gray-800 text-[0.78vw] flex items-center justify-center cursor-pointer"
+              >
+                <Plus size={"1vw"} className="mr-[0.3vw]" />
+                Add Resource
+              </button>
+            </div>
           </div>
 
-          {/* Table */}
-          <div className="flex-1 min-h-0 relative">
-            {isLoading && (
-              <div className="absolute inset-0 bg-white/70 backdrop-blur-[1px] flex items-center justify-center z-10">
-                <div className="flex items-center gap-[0.5vw]">
-                  <div
-                    className="animate-spin rounded-full border-t-blue-600 border-r-blue-600"
-                    style={{
-                      width: "2vw",
-                      height: "2vw",
-                      borderTopWidth: "0.2vw",
-                      borderRightWidth: "0.2vw",
-                      borderColor: "#2563eb #2563eb transparent transparent",
-                    }}
-                  />
-                </div>
+          {/* Table area */}
+          <div className="flex-1 min-h-0">
+            {isLoading ? (
+              <div className="flex items-center justify-center h-full min-h-[400px]">
+                <div className="animate-spin rounded-full h-[2vw] w-[2vw] border-b-2 border-blue-600"></div>
               </div>
-            )}
-
-            {filteredRows.length === 0 && !isLoading ? (
-              <div className="flex flex-col items-center justify-center h-full text-gray-500">
+            ) : filteredRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-gray-500">
                 <svg
                   className="w-[5vw] h-[5vw] mb-[1vw] text-gray-300"
                   fill="none"
@@ -433,37 +441,37 @@ const Resource = () => {
                 <p className="text-[1vw] text-gray-400">
                   {searchQuery || selectedDate
                     ? "Try adjusting your filters"
-                    : 'Click "Add" to create a new resource'}
+                    : 'Click "Add Resource" to create a new resource'}
                 </p>
               </div>
             ) : (
-              <div
-                ref={scrollContainerRef}
-                className="mr-[0.8vw] mb-[0.8vw] ml-[0.8vw] border border-gray-300 rounded-xl overflow-auto"
-              >
+              <div className="mr-[0.8vw] mb-[0.8vw] ml-[0.8vw] border border-gray-300 rounded-xl overflow-auto">
                 <table className="w-full border-collapse border border-gray-300">
-                  <thead className="bg-[#E2EBFF] sticky top-0 z-[5]">
+                  <thead className="bg-[#E2EBFF] sticky top-0">
                     <tr>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[6%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         S.NO
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[10%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Date
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[15%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                        Category
+                      </th>
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Link Name
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[20%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Link Description
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[17%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Link
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[12%]">
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
                         Added By
                       </th>
-                      <th className="px-[0.7vw] py-[0.6vw] text-center text-[0.85vw] font-medium text-gray-800 border border-gray-300 w-[17%]">
-                        Action
+                      <th className="px-[0.7vw] py-[0.5vw] text-center text-[0.9vw] font-medium text-gray-800 border border-gray-300">
+                        Actions
                       </th>
                     </tr>
                   </thead>
@@ -473,11 +481,36 @@ const Resource = () => {
                         key={row.id}
                         className="hover:bg-gray-50 transition-colors"
                       >
-                        <td className="px-[0.7vw] py-[0.6vw] text-[0.85vw] text-center text-gray-900 border border-gray-300">
+                        <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] text-gray-900 border border-gray-300 text-center">
                           {startIndex + index + 1}
                         </td>
-                        <td className="px-[0.7vw] py-[0.6vw] text-[0.85vw] text-center text-gray-900 border border-gray-300">
+                        <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] text-gray-900 border border-gray-300 text-center">
                           {row.date}
+                        </td>
+                        <td className="px-[0.7vw] py-[0.5vw] border border-gray-300">
+                          {row.isEditing ? (
+                            <select
+                              value={row.resourceCategory}
+                              onChange={(e) =>
+                                handleInputChange(
+                                  row.id,
+                                  "resourceCategory",
+                                  e.target.value
+                                )
+                              }
+                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.86vw] focus:outline-none focus:border-blue-500"
+                            >
+                              {resourceCategories.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-[0.86vw] text-gray-900 block text-center">
+                              {row.resourceCategory}
+                            </span>
+                          )}
                         </td>
                         <td className="px-[0.7vw] py-[0.5vw] border border-gray-300">
                           {row.isEditing ? (
@@ -492,10 +525,10 @@ const Resource = () => {
                                 )
                               }
                               placeholder="Enter link name"
-                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.85vw] focus:outline-none focus:border-blue-500"
+                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.86vw] focus:outline-none focus:border-blue-500"
                             />
                           ) : (
-                            <span className="text-[0.85vw] text-gray-900">
+                            <span className="text-[0.86vw] text-gray-900">
                               {row.linkName}
                             </span>
                           )}
@@ -513,10 +546,10 @@ const Resource = () => {
                                 )
                               }
                               placeholder="Enter description"
-                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.85vw] focus:outline-none focus:border-blue-500"
+                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.86vw] focus:outline-none focus:border-blue-500"
                             />
                           ) : (
-                            <span className="text-[0.85vw] text-gray-600">
+                            <span className="text-[0.86vw] text-gray-600">
                               {row.linkDescription}
                             </span>
                           )}
@@ -530,7 +563,7 @@ const Resource = () => {
                                 handleInputChange(row.id, "link", e.target.value)
                               }
                               placeholder="Enter URL"
-                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.85vw] focus:outline-none focus:border-blue-500"
+                              className="w-full px-[0.6vw] py-[0.4vw] border border-gray-200 rounded text-[0.86vw] focus:outline-none focus:border-blue-500"
                             />
                           ) : (
                             <div className="flex items-center gap-[0.3vw]">
@@ -538,7 +571,7 @@ const Resource = () => {
                                 href={row.link}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[0.80vw] text-blue-600 hover:underline break-all flex-1 truncate max-w-[12vw]"
+                                className="text-[0.80vw] text-blue-600 hover:underline break-all flex-1 truncate max-w-[10vw]"
                                 title={row.link}
                               >
                                 {row.link}
@@ -553,52 +586,52 @@ const Resource = () => {
                             </div>
                           )}
                         </td>
-                        <td className="px-[0.7vw] py-[0.6vw] text-[0.85vw] text-center text-gray-900 border border-gray-300">
+                        <td className="px-[0.7vw] py-[0.56vw] text-[0.86vw] text-gray-600 border border-gray-300 truncate max-w-[10vw]">
                           {row.employeeName}
                         </td>
-                        <td className="px-[0.7vw] py-[0.5vw] border border-gray-300">
-                          <div className="flex justify-center gap-[0.5vw]">
+                        <td className="px-[0.7vw] py-[0.52vw] border border-gray-300 text-center">
+                          <div className="flex justify-center items-center gap-[0.3vw]">
                             {row.isEditing ? (
                               <button
                                 onClick={() => handleSave(row.id)}
                                 disabled={isSaving === row.id}
-                                className="px-[0.6vw] py-[0.4vw] flex items-center gap-[0.4vw] bg-green-600 text-white rounded-lg hover:bg-green-700 text-[0.85vw] disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="p-[0.6vw] text-green-600 hover:bg-green-50 rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Save"
                               >
                                 {isSaving === row.id ? (
-                                  <>
-                                    <div
-                                      className="animate-spin rounded-full border-t-white border-r-white"
-                                      style={{
-                                        width: "14px",
-                                        height: "14px",
-                                        borderTopWidth: "2px",
-                                        borderRightWidth: "2px",
-                                        borderColor: "white white transparent transparent",
-                                      }}
-                                    />
-                                    Saving...
-                                  </>
+                                  <div
+                                    className="animate-spin rounded-full border-t-green-600 border-r-green-600"
+                                    style={{
+                                      width: "1.02vw",
+                                      height: "1.02vw",
+                                      borderTopWidth: "2px",
+                                      borderRightWidth: "2px",
+                                      borderColor: "#059669 #059669 transparent transparent",
+                                    }}
+                                  />
                                 ) : (
-                                  <>
-                                    <Save size={14} />
-                                    Save
-                                  </>
+                                  <Save size={"1.02vw"} />
                                 )}
                               </button>
                             ) : (
                               <>
                                 <button
                                   onClick={() => handleEdit(row.id)}
-                                  className="px-[0.6vw] py-[0.4vw] flex items-center gap-[0.4vw] bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-[0.85vw]"
+                                  className="p-[0.6vw] text-gray-600 hover:bg-gray-50 rounded-full transition-colors cursor-pointer"
+                                  title="Edit"
                                 >
-                                  <Edit size={14} />
+                                  <Edit size={"1.02vw"} />
                                 </button>
-                                <button
-                                  onClick={() => handleDelete(row.id)}
-                                  className="px-[0.6vw] py-[0.4vw] flex items-center gap-[0.4vw] bg-red-600 text-white rounded-lg hover:bg-red-700 text-[0.85vw]"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                                {/* Hide delete button for important tab */}
+                                {subTab !== "important" && (
+                                  <button
+                                    onClick={() => handleDelete(row.id)}
+                                    className="p-[0.6vw] text-red-600 hover:bg-red-50 rounded-full transition-colors cursor-pointer"
+                                    title="Delete"
+                                  >
+                                    <Trash2 size={"1.02vw"} />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -611,29 +644,33 @@ const Resource = () => {
             )}
           </div>
 
-          {/* Pagination Footer */}
-          {filteredRows.length > 0 && (
-            <div className="flex items-center justify-between px-[0.8vw] py-[0.6vw] h-[10%] flex-shrink-0">
-              <div className="text-[0.80vw] text-gray-600">
-                Showing {startIndex + 1} to {Math.min(endIndex, filteredRows.length)} of {filteredRows.length} entries
+          {/* Pagination - Always at bottom */}
+          {!isLoading && filteredRows.length > 0 && (
+            <div className="flex items-center justify-between px-[0.8vw] py-[0.5vw] h-[10%]">
+              <div className="text-[0.85vw] text-gray-600">
+                Showing {startIndex + 1} to{" "}
+                {Math.min(endIndex, filteredRows.length)} of{" "}
+                {filteredRows.length} entries
               </div>
-              <div className="flex items-center gap-[0.8vw]">
+              <div className="flex items-center gap-[0.5vw]">
                 <button
                   onClick={handlePrevious}
                   disabled={currentPage === 1}
-                  className="px-[0.8vw] py-[0.6vw] flex items-center gap-[0.6vw] bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-[0.80vw]"
+                  className="px-[0.8vw] py-[0.4vw] flex items-center gap-[0.3vw] bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-[0.85vw] transition cursor-pointer"
                 >
-                  <ChevronLeft size={14} /> Previous
+                  <ChevronLeft size={"1vw"} />
+                  Previous
                 </button>
-                <span className="text-[0.80vw] text-gray-600 px-[0.5vw]">
+                <span className="text-[0.85vw] text-gray-600 px-[0.5vw]">
                   Page {currentPage} of {totalPages}
                 </span>
                 <button
                   onClick={handleNext}
                   disabled={currentPage === totalPages}
-                  className="px-[0.8vw] py-[0.6vw] flex items-center gap-[0.6vw] bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-[0.80vw]"
+                  className="px-[0.8vw] py-[0.4vw] flex items-center gap-[0.3vw] bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed text-[0.85vw] transition cursor-pointer"
                 >
-                  Next <ChevronRight size={14} />
+                  Next
+                  <ChevronRight size={"1vw"} />
                 </button>
               </div>
             </div>

@@ -1,8 +1,11 @@
 import React from 'react'
+import Ereport from "../ProjectHead/InternReports"
 
 const Report = () => {
   return (
-    <div></div>
+    <div>
+      <Ereport />
+    </div>
   )
 }
 

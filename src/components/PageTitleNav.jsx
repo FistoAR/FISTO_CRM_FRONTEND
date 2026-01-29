@@ -4,25 +4,51 @@ export function usePageTitle() {
   const location = useLocation();
 
   const titles = {
+    // Marketing Routes
     "/marketing/dashboard": "Dashboard",
     "/marketing/analytics": "Analytics",
     "/marketing/calls": "Calls",
-    "/marketing/resource": "Resource",
-    "/marketing/seo": "SEO",
+    "/marketing/resource":
+      "Search Engine Optimization / Social Media Marketing / Content Management",
     "/marketing/dailyReports": "Daily Reports",
     "/marketing/employeeRequest": "Employee Request",
     "/marketing/hrActivities": "HR Activities",
-    "/marketing/calendar": "Calendar",
+    "/dairyRemainder": "Dairy Remainder",
+
+    // Project Head Routes
     "/projectHead/analytics": "Analytics",
     "/projectHead/addReports": "Add Reports",
-    "/admin/dashborad": "Dashboard",
+    "/projectHead/internReports": "Intern Reports",
+    "/projectHead/addProject": "Add Project",
+
+    // Admin Routes
+    "/admin/dashboard": "Dashboard",
     "/admin/analytics": "Analytics",
     "/admin/management": "Management",
-    "/admin/marketing": "Marketing",
-    "/admin/Project": "project",
+    "/admin/followup": "Followup's",
+    "/admin/marketingLeeds": "Marketing Leeds",
+    "/admin/project": "Project",
     "/admin/hr": "HR",
     "/admin/report": "Report",
-    "/admin/calendar": "Calendar",
+
+    // Intern Routes
+    "/intern/dailyReport": "Daily Report",
+
+    // Software Developer Routes
+    "/softwareDeveloper/dashboard": "Dashboard",
+    "/softwareDeveloper/analytics": "Analytics",
+    "/softwareDeveloper/reports": "Reports",
+
+    // UI/UX Routes
+    "/designer/dashboard": "Dashboard",
+    "/designer/analytics": "Analytics",
+    "/designer/reports": "Reports",
+
+    // 3D Designer Routes
+    "/threeD/dashboard": "Dashboard",
+    "/threeD/analytics": "Analytics",
+    "/threeD/reports": "Reports",
+    "/notes": "Sticky Notes",
   };
 
   return titles[location.pathname] || "Dashboard";

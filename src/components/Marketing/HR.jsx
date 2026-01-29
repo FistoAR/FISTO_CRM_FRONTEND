@@ -8,6 +8,9 @@ import RequestsTab from "./HR/RequestsTab";
 import SalaryCalculationTab from "./HR/SalaryCalculationTab";
 import SalaryModal from "./HR/SalaryModal";
 import AddEmployeeModal from "./HR/AddEmployeeModal";
+import InteviewSchedules from "./HR/Interview";
+import Quotes from "./HR/Quotes";
+import Maid from "./HR/Maid";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -162,6 +165,42 @@ const HR = () => {
           />
         );
 
+      case "Interview Schedules":
+        return (
+          <InteviewSchedules
+            loading={loading}
+            setLoading={setLoading}
+            selectedMonthYear={selectedMonthYear}
+            setSelectedMonthYear={setSelectedMonthYear}
+            handleViewEmployee={handleViewSalaryEmployee}
+            showToast={showToast}
+          />
+        );
+
+      case "Quotes":
+        return (
+          <Quotes
+            loading={loading}
+            setLoading={setLoading}
+            selectedMonthYear={selectedMonthYear}
+            setSelectedMonthYear={setSelectedMonthYear}
+            handleViewEmployee={handleViewSalaryEmployee}
+            showToast={showToast}
+          />
+        );
+
+      case "Maid":
+        return (
+          <Maid
+            loading={loading}
+            setLoading={setLoading}
+            selectedMonthYear={selectedMonthYear}
+            setSelectedMonthYear={setSelectedMonthYear}
+            handleViewEmployee={handleViewSalaryEmployee}
+            showToast={showToast}
+          />
+        );
+
       default:
         return (
           <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-gray-500 p-[2vw]">
@@ -185,12 +224,15 @@ const HR = () => {
 
       <div className="w-[100%] h-[91vh] flex flex-col gap-[1vh]">
         <div className="bg-white flex justify-between overflow-hidden rounded-xl shadow-sm h-[6%] flex-shrink-0">
-          <div className="flex border-b border-gray-200 h-full w-[45vw]">
+          <div className="flex border-b border-gray-200 h-full w-[80vw]">
             {[
               "Employee Details",
               "Add Designation",
               "Requests",
               "Salary Calculation",
+              "Interview Schedules",
+              "Quotes",
+              "Maid"
             ].map((tab) => (
               <button
                 key={tab}

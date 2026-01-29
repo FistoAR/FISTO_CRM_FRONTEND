@@ -12,7 +12,7 @@ const MarketingAnalytics = () => {
     if (userData) {
       try {
         const parsed = JSON.parse(userData);
-        const empId = parsed.userName; // Your field is 'userName' and value is 'FST001'
+        const empId = parsed.userName; 
 
         if (empId && empId.trim() !== "") {
           console.log("✅ Found employee ID:", empId);

@@ -1,8 +1,11 @@
 import React from 'react'
+import ProjectM from "../ProjectHead/AddProject"
 
 const Project = () => {
   return (
-    <div></div>
+    <div>
+      <ProjectM />
+    </div>
   )
 }
 

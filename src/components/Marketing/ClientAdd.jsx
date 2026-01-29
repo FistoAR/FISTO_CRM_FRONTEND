@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { X } from "lucide-react";
+import { X, Users } from "lucide-react";
 import clientLogo from "../../assets/Marketing/clientAdd.webp";
 import { useNotification } from "../NotificationContext";
 
@@ -12,6 +12,13 @@ export default function ClientAddModal({
   const { notify } = useNotification();
   const [loading, setLoading] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
+  
+  // Employee selection states
+  const [employees, setEmployees] = useState([]);
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [userDesignation, setUserDesignation] = useState("");
+  const [loggedInEmployeeId, setLoggedInEmployeeId] = useState("");
+  
   const [formData, setFormData] = useState({
     id: "",
     employee_id: "",
@@ -32,25 +39,47 @@ export default function ClientAddModal({
 
   const API_URL = `${import.meta.env.VITE_API_BASE_URL}/clientAdd`;
 
-  useEffect(() => {
+  // Check if user is project head
+  const isProjectHead = userDesignation?.toLowerCase() === "project head";
 
-     if (!isOpen) return;
+  // Get user data on mount
+  useEffect(() => {
+    if (!isOpen) return;
 
     const userData =
       sessionStorage.getItem("user") || localStorage.getItem("user");
     if (userData) {
       try {
         const parsed = JSON.parse(userData);
-        setFormData((prev) => ({ ...prev, employee_id: parsed.userName }));
+        setLoggedInEmployeeId(parsed.userName);
+        setUserDesignation(parsed.designation || "");
+        
+        // Set employee_id for non-project heads
+        if (parsed.designation?.toLowerCase() !== "project head") {
+          setFormData((prev) => ({ ...prev, employee_id: parsed.userName }));
+        }
       } catch (err) {
         console.error("Error parsing user data", err);
       }
     }
+  }, [isOpen]);
+
+  // Fetch employees when modal opens and user is project head
+  useEffect(() => {
+    if (isOpen && isProjectHead) {
+      fetchEmployees();
+    }
+  }, [isOpen, isProjectHead]);
+
+  // Load edit data
+  useEffect(() => {
+    if (!isOpen) return;
 
     if (editData) {
       setLoading(true);
       setFormData({
-        employee_id: formData.employee_id || "",
+        id: editData.id || "",
+        employee_id: editData.employee_id || formData.employee_id || "",
         company_name: editData.company_name || "",
         customer_name: editData.customer_name || "",
         industry_type: editData.industry_type || "",
@@ -60,7 +89,6 @@ export default function ClientAddModal({
         state: editData.state || "",
         reference: editData.reference || "",
         requirements: editData.requirements || "",
-        id: editData.id || "",
       });
 
       if (editData.contactPersons && editData.contactPersons.length > 0) {
@@ -70,6 +98,39 @@ export default function ClientAddModal({
       setLoading(false);
     }
   }, [isOpen, editData]);
+
+  // Fetch employees by designation
+  const fetchEmployees = async () => {
+    setLoadingEmployees(true);
+    try {
+      const response = await fetch(`${API_URL}/employees/by-designation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          designations: ["Digital Marketing", "Digital Marketing & HR"],
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setEmployees(data.data || []);
+      } else {
+        notify({
+          title: "Error",
+          message: data.message || "Failed to load employees",
+        });
+      }
+    } catch (error) {
+      console.error("Error fetching employees:", error);
+      notify({
+        title: "Error",
+        message: "Failed to load employees",
+      });
+    } finally {
+      setLoadingEmployees(false);
+    }
+  };
 
   const handleInputChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -128,6 +189,15 @@ export default function ClientAddModal({
       notify({
         title: "Warning",
         message: `Please enter Customer Name`,
+      });
+      return false;
+    }
+
+    // Validate employee selection for project head
+    if (isProjectHead && !formData.employee_id) {
+      notify({
+        title: "Warning",
+        message: "Please select an employee to assign the client",
       });
       return false;
     }
@@ -219,7 +289,7 @@ export default function ClientAddModal({
       console.error("Error saving client:", error);
       notify({
         title: "Error",
-        message: "Error saving client:" + error,
+        message: "Error saving client: " + error,
       });
     } finally {
       setSubmitLoading(false);
@@ -259,6 +329,43 @@ export default function ClientAddModal({
         ) : (
           <div className="flex-1 overflow-auto px-[1.2vw] py-[1vw]">
             <div className="space-y-[1.5vw]">
+              {/* Employee Selection - Only for Project Head */}
+              {isProjectHead && (
+                <div className="mb-[1vw] p-[1vw] bg-blue-50 border border-blue-200 rounded-lg">
+                  <label className="block text-[0.95vw] font-medium text-gray-800 mb-[0.5vw]">
+                    Assign Client To Employee *
+                  </label>
+                  <div className="relative flex items-center gap-[0.5vw]">
+                    <Users
+                      size={"1.3vw"}
+                      className="text-gray-600 absolute left-[0.6vw]"
+                    />
+                    <select
+                      value={formData.employee_id}
+                      onChange={(e) => {
+                        handleInputChange("employee_id", e.target.value);
+                      }}
+                      className="w-full pl-[2.5vw] pr-[1vw] py-[0.5vw] rounded-lg text-[0.9vw] border border-gray-300 bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer"
+                      disabled={loadingEmployees}
+                    >
+                      <option value="">
+                        {loadingEmployees
+                          ? "Loading employees..."
+                          : "Select Employee"}
+                      </option>
+                      {employees.map((emp) => (
+                        <option key={emp.employee_id} value={emp.employee_id}>
+                          {emp.employee_name} ({emp.designation})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="text-[0.75vw] text-gray-500 mt-[0.3vw]">
+                    This client will be assigned to the selected employee
+                  </p>
+                </div>
+              )}
+
               <div>
                 <h3 className="text-[1vw] font-semibold text-black mb-[0.8vw] flex items-center gap-[0.5vw]">
                   <img
@@ -427,7 +534,9 @@ export default function ClientAddModal({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={submitLoading}
+            disabled={
+              submitLoading || (isProjectHead && !formData.employee_id)
+            }
             className="px-[1.5vw] py-[0.4vw] rounded-full text-[0.93vw] bg-black hover:bg-gray-700 text-white cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-[0.5vw]"
           >
             {submitLoading && (
@@ -447,6 +556,7 @@ export default function ClientAddModal({
   );
 }
 
+// Keep existing AutoResizeTextarea and Field components unchanged
 const AutoResizeTextarea = ({ placeholder, value, onChange, extend }) => {
   const textareaRef = useRef(null);
 

@@ -36,25 +36,42 @@ const SalaryModal = ({
     perDaySalary: 0,
     deductionAmount: 0,
   });
+  const [designation, setDesignation] = useState("");
+
+  // Get user designation from session
+  useEffect(() => {
+    try {
+      const userDataString = sessionStorage.getItem("user");
+      if (userDataString) {
+        const userData = JSON.parse(userDataString);
+        setDesignation(userData.designation || "");
+      }
+    } catch (error) {
+      console.error("Error parsing user data:", error);
+    }
+  }, []);
 
   useEffect(() => {
     if (currentEmployee) {
+      console.log("📋 Current Employee Data:", currentEmployee);
+      
       setFormData({
-        employee_id: currentEmployee.employee_id,
-        employee_name: currentEmployee.employee_name,
+        employee_id: currentEmployee.employeeId || currentEmployee.employee_id,
+        employee_name: currentEmployee.employeeName || currentEmployee.employee_name,
         designation: currentEmployee.designation,
-        job_role: currentEmployee.job_role,
-        basic_salary: currentEmployee.basic_salary,
+        job_role: currentEmployee.jobRole || currentEmployee.job_role,
+        basic_salary: currentEmployee.salaryData?.basicSalary || currentEmployee.basic_salary || 0,
         month: selectedMonthYear.month || new Date().getMonth() + 1,
-        total_leave_days: currentEmployee.total_leave_days,
-        paid_leave_days: currentEmployee.paid_leave_days,
-        incentive: currentEmployee.incentive,
-        bonus: currentEmployee.bonus,
-        medical: currentEmployee.medical,
-        other_allowance: currentEmployee.other_allowance,
+        // Fetch leave days from salaryData
+        total_leave_days: currentEmployee.salaryData?.totalLeaveDays || currentEmployee.total_leave_days || 0,
+        paid_leave_days: currentEmployee.salaryData?.paidLeaveDays || currentEmployee.paid_leave_days || 0,
+        incentive: currentEmployee.salaryData?.incentive || currentEmployee.incentive || 0,
+        bonus: currentEmployee.salaryData?.bonus || currentEmployee.bonus || 0,
+        medical: currentEmployee.salaryData?.medical || currentEmployee.medical || 0,
+        other_allowance: currentEmployee.salaryData?.otherAllowance || currentEmployee.other_allowance || 0,
       });
     }
-  }, [currentEmployee]);
+  }, [currentEmployee, selectedMonthYear]);
 
   useEffect(() => {
     calculateTotal();
@@ -144,24 +161,27 @@ const SalaryModal = ({
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/salary-calculation/save-salary`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          ...formData,
-          year: selectedMonthYear.year || new Date().getFullYear(),
-          created_by: userName,
-        }),
-      });
+      const response = await fetch(
+        `${API_BASE_URL}/salary-calculation/save-salary`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ...formData,
+            year: selectedMonthYear.year || new Date().getFullYear(),
+            created_by: userName,
+          }),
+        }
+      );
 
       const data = await response.json();
       if (data.success) {
         showToast("Success", data.message);
         setShowSalaryModal(false);
         setCurrentEmployee(null);
-        
+
         // 👇 Trigger refresh in parent component
         if (onSalaryUpdated) {
           onSalaryUpdated();
@@ -180,19 +200,57 @@ const SalaryModal = ({
   return (
     <div className="fixed inset-0 bg-white/30 backdrop-blur-[.2vw] flex items-center justify-center z-50">
       <div className="bg-white rounded-xl shadow-2xl w-[80vw] h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between p-[1.2vw] border-b border-gray-200 flex-shrink-0">
-          <h2 className="text-[1.2vw] font-semibold text-gray-900">
-            {currentEmployee?.salaryId ? "Update Employee Salary" : "Add Employee Salary"}
-          </h2>
-          <button
-            onClick={() => {
-              setShowSalaryModal(false);
-              setCurrentEmployee(null);
-            }}
-            className="text-gray-500 hover:text-gray-700 text-[1.5vw]"
-          >
-            ×
-          </button>
+        {/* HEADER WITH LEAVE INFO */}
+        <div className="p-[1.2vw] border-b border-gray-200 flex-shrink-0">
+          <div className="flex items-center justify-between mb-[0.8vw]">
+            <h2 className="text-[1.2vw] font-semibold text-gray-900">
+              {currentEmployee?.salaryData?.id || currentEmployee?.salaryId
+                ? "Update Employee Salary"
+                : "Add Employee Salary"}
+            </h2>
+            <button
+              onClick={() => {
+                setShowSalaryModal(false);
+                setCurrentEmployee(null);
+              }}
+              className="text-gray-500 hover:text-gray-700 text-[1.5vw]"
+            >
+              ×
+            </button>
+          </div>
+
+          {/* LEAVE INFO BOX - Between title and close button */}
+          {(currentEmployee?.salaryData?.totalLeaveDays > 0 || 
+            currentEmployee?.salaryData?.paidLeaveDays > 0 ||
+            formData.total_leave_days > 0 ||
+            formData.paid_leave_days > 0) && (
+            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-300 rounded-lg p-[0.8vw] flex items-center gap-[2vw]">
+              <div className="flex items-center gap-[0.4vw]">
+                <span className="text-[0.75vw] text-gray-600">
+                  Total Leave Days:
+                </span>
+                <span className="text-[0.9vw] font-semibold text-blue-700 bg-blue-100 px-[0.6vw] py-[0.2vw] rounded-md">
+                  {formData.total_leave_days || 0} days
+                </span>
+              </div>
+              <div className="flex items-center gap-[0.4vw]">
+                <span className="text-[0.75vw] text-gray-600">
+                  Paid Leave Days:
+                </span>
+                <span className="text-[0.9vw] font-semibold text-green-700 bg-green-100 px-[0.6vw] py-[0.2vw] rounded-md">
+                  {formData.paid_leave_days || 0} days
+                </span>
+              </div>
+              <div className="flex items-center gap-[0.4vw]">
+                <span className="text-[0.75vw] text-gray-600">
+                  Unpaid Leave:
+                </span>
+                <span className="text-[0.9vw] font-semibold text-orange-700 bg-orange-100 px-[0.6vw] py-[0.2vw] rounded-md">
+                  {Math.max(0, formData.total_leave_days - formData.paid_leave_days)} days
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-[1.2vw] space-y-[1.5vw]">
@@ -256,7 +314,9 @@ const SalaryModal = ({
           <div className="space-y-[0.8vw]">
             <div className="flex items-center gap-[0.5vw] mb-[0.8vw]">
               <Banknote size={"1.2vw"} className="text-green-600" />
-              <h3 className="text-[1vw] font-semibold text-gray-800">Salary Information</h3>
+              <h3 className="text-[1vw] font-semibold text-gray-800">
+                Salary Information
+              </h3>
             </div>
             <div className="grid grid-cols-3 gap-[1vw]">
               <div>
@@ -266,7 +326,9 @@ const SalaryModal = ({
                 <input
                   type="number"
                   value={formData.basic_salary}
-                  onChange={(e) => handleInputChange("basic_salary", e.target.value)}
+                  onChange={(e) =>
+                    handleInputChange("basic_salary", e.target.value)
+                  }
                   placeholder="₹ 50000"
                   className="w-full px-[0.8vw] py-[0.5vw] border border-gray-300 rounded-lg text-[0.85vw]"
                 />
@@ -295,7 +357,9 @@ const SalaryModal = ({
                   type="number"
                   step="0.5"
                   value={formData.total_leave_days}
-                  onChange={(e) => handleLeaveInput("total_leave_days", e.target.value)}
+                  onChange={(e) =>
+                    handleLeaveInput("total_leave_days", e.target.value)
+                  }
                   placeholder="0"
                   className="w-full px-[0.8vw] py-[0.5vw] border border-gray-300 rounded-lg text-[0.85vw]"
                 />
@@ -308,7 +372,9 @@ const SalaryModal = ({
                   type="number"
                   step="0.5"
                   value={formData.paid_leave_days}
-                  onChange={(e) => handleLeaveInput("paid_leave_days", e.target.value)}
+                  onChange={(e) =>
+                    handleLeaveInput("paid_leave_days", e.target.value)
+                  }
                   placeholder="0"
                   className="w-full px-[0.8vw] py-[0.5vw] border border-gray-300 rounded-lg text-[0.85vw]"
                 />
@@ -342,7 +408,9 @@ const SalaryModal = ({
           <div className="space-y-[0.8vw]">
             <div className="flex items-center gap-[0.5vw] mb-[0.8vw]">
               <Info size={"1.2vw"} className="text-purple-600" />
-              <h3 className="text-[1vw] font-semibold text-gray-800">Allowances & Bonuses</h3>
+              <h3 className="text-[1vw] font-semibold text-gray-800">
+                Allowances & Bonuses
+              </h3>
             </div>
             <div className="grid grid-cols-4 gap-[1vw]">
               <div>
@@ -352,7 +420,9 @@ const SalaryModal = ({
                 <input
                   type="number"
                   value={formData.incentive}
-                  onChange={(e) => handleInputChange("incentive", e.target.value)}
+                  onChange={(e) =>
+                    handleInputChange("incentive", e.target.value)
+                  }
                   placeholder="₹ 0"
                   className="w-full px-[0.8vw] py-[0.5vw] border border-gray-300 rounded-lg text-[0.85vw]"
                 />
@@ -388,7 +458,9 @@ const SalaryModal = ({
                 <input
                   type="number"
                   value={formData.other_allowance}
-                  onChange={(e) => handleInputChange("other_allowance", e.target.value)}
+                  onChange={(e) =>
+                    handleInputChange("other_allowance", e.target.value)
+                  }
                   placeholder="₹ 0"
                   className="w-full px-[0.8vw] py-[0.5vw] border border-gray-300 rounded-lg text-[0.85vw]"
                 />
@@ -400,16 +472,47 @@ const SalaryModal = ({
           <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-200 rounded-lg p-[1vw]">
             <div className="flex flex-col gap-[0.5vw]">
               <div className="grid grid-cols-3 gap-[1vw] text-[0.8vw] text-gray-700">
-                <div>Total Days: <span className="font-semibold">{salaryBreakdown.totalDays}</span></div>
-                <div>Working Days: <span className="font-semibold">{salaryBreakdown.workingDays}</span></div>
-                <div>Sundays: <span className="font-semibold">{salaryBreakdown.sundays}</span></div>
-                <div>Unpaid Leave: <span className="font-semibold text-orange-600">{salaryBreakdown.unpaidLeave}</span></div>
-                <div>Per Day Salary: <span className="font-semibold">₹ {salaryBreakdown.perDaySalary.toFixed(2)}</span></div>
-                <div>Total Deduction: <span className="font-semibold text-red-600">₹ {salaryBreakdown.deductionAmount.toFixed(2)}</span></div>
+                <div>
+                  Total Days:{" "}
+                  <span className="font-semibold">
+                    {salaryBreakdown.totalDays}
+                  </span>
+                </div>
+                <div>
+                  Working Days:{" "}
+                  <span className="font-semibold">
+                    {salaryBreakdown.workingDays}
+                  </span>
+                </div>
+                <div>
+                  Sundays:{" "}
+                  <span className="font-semibold">
+                    {salaryBreakdown.sundays}
+                  </span>
+                </div>
+                <div>
+                  Unpaid Leave:{" "}
+                  <span className="font-semibold text-orange-600">
+                    {salaryBreakdown.unpaidLeave}
+                  </span>
+                </div>
+                <div>
+                  Per Day Salary:{" "}
+                  <span className="font-semibold">
+                    ₹ {salaryBreakdown.perDaySalary.toFixed(2)}
+                  </span>
+                </div>
+                <div>
+                  Total Deduction:{" "}
+                  <span className="font-semibold text-red-600">
+                    ₹ {salaryBreakdown.deductionAmount.toFixed(2)}
+                  </span>
+                </div>
               </div>
               <div className="border-t-2 border-blue-300 pt-[0.5vw] mt-[0.5vw] flex justify-end">
                 <span className="text-[1.3vw] font-bold text-blue-700">
-                  Final Salary: ₹ {totalSalary.toLocaleString("en-IN", {
+                  Final Salary: ₹{" "}
+                  {totalSalary.toLocaleString("en-IN", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}
@@ -433,7 +536,9 @@ const SalaryModal = ({
             onClick={handleSubmit}
             className="px-[1.5vw] py-[0.5vw] text-[0.9vw] bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition"
           >
-            {currentEmployee?.salaryId ? "Update Salary" : "Save Salary"}
+            {currentEmployee?.salaryData?.id || currentEmployee?.salaryId
+              ? "Update Salary"
+              : "Save Salary"}
           </button>
         </div>
       </div>

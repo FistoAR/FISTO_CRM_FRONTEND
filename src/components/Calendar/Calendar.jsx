@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,13 +13,15 @@ import person from "../../assets/Calendar/person_add.webp";
 import segment from "../../assets/Calendar/segment.webp";
 import options from "../../assets/Calendar/options.webp";
 import day from "../../assets/Calendar/day.webp";
+import NotificationIcon from "../../assets/NavIcons/Notification.svg";
 import { useConfirm } from "../ConfirmContext";
 import calendarService from "./utils/calendarService";
 import { useNotification } from "../NotificationContext";
+import Notification from "./Notification";
 
 const Calendar = () => {
   const confirm = useConfirm();
-    const { notify } = useNotification();
+  const { notify } = useNotification();
   const [currentEmployeeId, setCurrentEmployeeId] = useState(null);
   const [currentUserRole, setCurrentUserRole] = useState(null);
   const [isSocketConnected, setIsSocketConnected] = useState(false);
@@ -34,6 +36,7 @@ const Calendar = () => {
   const [showEventModal, setShowEventModal] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [events, setEvents] = useState([]);
+  const [allEvents, setAllEvents] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [editingEvent, setEditingEvent] = useState(null);
   const weekScrollRef = useRef(null);
@@ -58,6 +61,211 @@ const Calendar = () => {
 
   const [employees, setEmployees] = useState([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [designations, setDesignations] = useState([]);
+
+  const notificationRef = useRef(null);
+  const handleNotifications = () => {
+    setShowNotifications((prev) => !prev);
+  };
+  const [openNotifications, setOpenNotifications] = useState(false);
+  // const unreadCount = 0;
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Get event status based on date and eventStatus field
+  const getEventStatusColor = (event) => {
+    const now = new Date();
+    const todayStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    );
+    todayStart.setHours(0, 0, 0, 0);
+
+    const eventDate = new Date(event.date);
+    eventDate.setHours(0, 0, 0, 0);
+
+    const status = event.eventStatus || event.event_status || event.eventstatus;
+
+    // Completed status - Green
+    if (status === "Completed") {
+      return {
+        status: "Completed",
+        borderColor: "border-[#22c55e]",
+        bgColor: "bg-[#A5F0A5]",
+        hoverBg: "hover:bg-[#95e095]",
+        ringColor: "ring-[#22c55e]",
+      };
+    }
+
+    // Missed status (past date and not completed) - Red
+    if (eventDate < todayStart && status !== "Completed") {
+      return {
+        status: "Missed",
+        borderColor: "border-[#FF4D4F]",
+        bgColor: "bg-[#FFB3B3]",
+        hoverBg: "hover:bg-[#ffa3a3]",
+        ringColor: "ring-[#FF4D4F]",
+      };
+    }
+
+    // Pending/In Progress (current or future date, not completed) - Blue
+    return {
+      status: "Pending",
+      borderColor: "border-[#00B4D8]",
+      bgColor: "bg-[#90E0EF]",
+      hoverBg: "hover:bg-[#6DD3E8]",
+      ringColor: "ring-[#00B4D8]",
+    };
+  };
+
+  const handleNotificationEventClick = (event) => {
+    console.log("Notification event clicked:", event); // Debug log
+
+    // Helper function to normalize time format (HH:mm)
+    const normalizeTime = (time) => {
+      if (!time) return "";
+      const timeStr = String(time).trim();
+      const match = timeStr.match(/(\d{1,2}):?(\d{2})?/);
+      if (!match) return timeStr;
+      const hh = match[1].padStart(2, "0");
+      const mm = match[2] || "00";
+      return `${hh}:${mm}`;
+    };
+
+    // Helper function to normalize date format (YYYY-MM-DD)
+    const normalizeDate = (date) => {
+      if (!date) return "";
+      const dateStr = String(date);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+
+      try {
+        const d = new Date(dateStr);
+        if (isNaN(d)) return "";
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+      } catch (e) {
+        return "";
+      }
+    };
+
+    // Extract and normalize all possible field variations
+    const extractedData = {
+      id: event.id || event.id,
+      employeeID: event.employeeID || event.employeeid || event.employee_id,
+      eventtype: event.eventtype || event.event_type || "Meeting",
+      startTime: normalizeTime(
+        event.starttime ||
+          event.startTime ||
+          event.start_time ||
+          event.start_Time
+      ),
+      endTime: normalizeTime(
+        event.endtime || event.endTime || event.end_time || event.end_Time
+      ),
+      date: normalizeDate(event.date || event.start_date || event.startdate),
+      endDate: normalizeDate(
+        event.enddate || event.endDate || event.end_date || event.date
+      ),
+      eventStatus:
+        event.eventstatus ||
+        event.eventStatus ||
+        event.event_status ||
+        "In Progress",
+    };
+
+    console.log("Extracted data:", extractedData); // Debug log
+
+    // Set the event for editing
+    setEditingEvent({
+      ...event,
+      ...extractedData,
+    });
+
+    // Populate the event form with all event details
+    setEventForm({
+      title: event.title || "",
+      eventtype: extractedData.eventtype,
+      startTime: extractedData.startTime,
+      endTime: extractedData.endTime,
+      date: extractedData.date,
+      endDate: extractedData.endDate,
+      agenda: event.agenda || "",
+      link: event.link || "",
+      subtype: event.subtype || "",
+      mode: event.mode || "",
+      day: event.day || "workingday",
+      employees: event.employees || [],
+      audience: event.audience || "",
+      priority: event.priority || "",
+      formType: event.formtype || event.formType || "day",
+      eventStatus: extractedData.eventStatus,
+      remarks: event.remarks || "",
+      employeeID: extractedData.employeeID || currentEmployeeId,
+    });
+
+    // Reset remarks input state
+    setShowRemarksInput(false);
+    setViewOnlyRemarks(false);
+
+    // Open the event modal
+    setShowEventModal(true);
+  };
+
+  const unreadCount = useMemo(() => {
+    const now = new Date();
+    const todayStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    );
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+
+    // Today: current date events that are NOT completed/cancelled
+    const todayCount = allEvents.filter((event) => {
+      const eventDate = new Date(event.date);
+      eventDate.setHours(0, 0, 0, 0);
+      const todayDate = new Date(todayStart);
+      todayDate.setHours(0, 0, 0, 0);
+
+      return (
+        eventDate.getTime() === todayDate.getTime() &&
+        event.eventStatus !== "Completed" &&
+        event.eventStatus !== "Cancelled"
+      );
+    }).length;
+
+    // Missed: past events that are NOT completed/cancelled
+    const missedCount = allEvents.filter((event) => {
+      const eventDate = new Date(event.date);
+      eventDate.setHours(0, 0, 0, 0);
+
+      return (
+        eventDate < todayStart &&
+        event.eventStatus !== "Completed" &&
+        event.eventStatus !== "Cancelled"
+      );
+    }).length;
+
+    // Upcoming: future events that are NOT completed/cancelled
+    const upcomingCount = allEvents.filter((event) => {
+      const eventDate = new Date(event.date);
+      eventDate.setHours(0, 0, 0, 0);
+
+      return (
+        eventDate >= tomorrowStart &&
+        event.eventStatus !== "Completed" &&
+        event.eventStatus !== "Cancelled"
+      );
+    }).length;
+
+    // Return total count of all incomplete events
+    return todayCount + missedCount + upcomingCount;
+  }, [allEvents]); // Changed from [events] to [allEvents]
 
   const [eventForm, setEventForm] = useState({
     title: "",
@@ -70,9 +278,16 @@ const Calendar = () => {
     link: "",
     day: "workingday",
     employees: [],
+    audience: "",
+    priority: "",
     formType: "",
+    eventStatus: "",
+    remarks: "",
     employeeID: "",
   });
+
+  const [showRemarksInput, setShowRemarksInput] = useState(false);
+  const [viewOnlyRemarks, setViewOnlyRemarks] = useState(false);
 
   const months = [
     "January",
@@ -100,7 +315,11 @@ const Calendar = () => {
     "Saturday",
   ];
 
+  // Day view hours: show from 7:00 AM to 10:00 PM
+  const DAY_START = 7; // 7 AM
+  const DAY_END = 22; // 10 PM
   const hours = Array.from({ length: 24 }, (_, i) => i);
+  const dayHours = useMemo(() => Array.from({ length: DAY_END - DAY_START + 1 }, (_, i) => i + DAY_START), [DAY_START, DAY_END]);
   const [selectedEmployee, setSelectedEmployee] = useState("");
 
   const getDatesBetween = (startDate, endDate) => {
@@ -308,8 +527,12 @@ const Calendar = () => {
         endDate: formatDate(endDate),
         agenda: "",
         link: "",
+        subtype: "",
+        mode: "",
         day: "workingday",
         employees: [],
+        audience: "",
+        priority: "",
         formType: view,
         employeeID: currentEmployeeId || "",
       });
@@ -430,11 +653,24 @@ const Calendar = () => {
     const hourHeight = 64;
     const totalMinutes = (relativeY / hourHeight) * 60;
 
-    const roundedMinutes = Math.round(totalMinutes / 15) * 15;
+    // If not week view (i.e., day view) the top of the grid corresponds to DAY_START
+    // so add DAY_START offset to calculate actual hour decimal
+    let decimalHours = totalMinutes / 60;
+    // Map top of grid to DAY_START for both day and week limited-hour views
+    decimalHours += DAY_START;
+
+    const roundedMinutes = Math.round((decimalHours * 60) / 15) * 15;
     const hour = Math.floor(roundedMinutes / 60);
     const minute = roundedMinutes % 60;
 
-    let clampedHour = Math.max(0, Math.min(24, hour));
+    // Clamp based on view
+    let clampedHour;
+    if (!isWeekView) {
+      clampedHour = Math.max(DAY_START, Math.min(DAY_END, hour));
+    } else {
+      clampedHour = Math.max(0, Math.min(24, hour));
+    }
+
     let clampedMinute = Math.max(0, Math.min(59, minute));
 
     if (clampedHour === 24) {
@@ -471,7 +707,10 @@ const Calendar = () => {
   };
 
   const timeToDecimal = (timeStr) => {
-    const [hour, minute] = timeStr.split(":").map(Number);
+    if (!timeStr) return 0;
+    const parts = (timeStr || "").split(":").map(Number);
+    const hour = Number.isFinite(parts[0]) ? parts[0] : 0;
+    const minute = Number.isFinite(parts[1]) ? parts[1] : 0;
     return hour + minute / 60;
   };
 
@@ -494,6 +733,49 @@ const Calendar = () => {
       .padStart(2, "0")}`;
   };
 
+  // Safely parse event start/end and provide a fallback end time for display/calcs
+  const getEventTimeData = (event) => {
+    const safe = (v) => (v === null || v === undefined ? "" : v);
+    const startStr = safe(event.startTime);
+    if (!startStr) return null;
+
+    const parseTime = (t) => {
+      const parts = (t || "").split(":").map(Number);
+      const hh = Number.isFinite(parts[0]) ? parts[0] : 0;
+      const mm = Number.isFinite(parts[1]) ? parts[1] : 0;
+      return { hh, mm, decimal: hh + mm / 60 };
+    };
+
+    const s = parseTime(startStr);
+    let e = null;
+    if (event.endTime) {
+      e = parseTime(event.endTime);
+      // treat 00:00 as 24:00 when start > 0 (multi-day end at midnight)
+      if (e.hh === 0 && e.mm === 0 && s.decimal > 0) {
+        e.decimal = 24;
+      }
+    } else {
+      // fallback: show 1 hour duration for display/positioning (without mutating event)
+      const fallbackDecimal = Math.min(s.decimal + 1, 24);
+      const eh = Math.floor(fallbackDecimal);
+      const em = Math.round((fallbackDecimal - eh) * 60);
+      e = { hh: eh, mm: em, decimal: fallbackDecimal };
+    }
+
+    const displayEnd = `${String(e.hh).padStart(2, "0")}:${String(
+      e.mm
+    ).padStart(2, "0")}`;
+    return {
+      startHour: s.hh,
+      startMinute: s.mm,
+      startDecimal: s.decimal,
+      endHour: e.hh,
+      endMinute: e.mm,
+      endDecimal: e.decimal,
+      displayEnd,
+    };
+  };
+
   const handleSelect = (e) => {
     const selectedId = e.target.value;
     if (selectedId && !eventForm.employees.includes(selectedId)) {
@@ -506,21 +788,29 @@ const Calendar = () => {
   };
 
   const getEmployeeName = (employeeId) => {
-    if (!Array.isArray(employees) || employees.length === 0) {
-      return employeeId;
-    }
+    if (!employeeId) return "";
+    if (!Array.isArray(employees) || employees.length === 0) return employeeId;
 
-    const employee = employees.find((emp) => emp._id === employeeId);
+    const employee = employees.find((emp) => {
+      const empId =
+        emp._id ||
+        emp.id ||
+        emp.employee_id ||
+        emp.employeeId ||
+        emp.email_official;
+      return empId === employeeId;
+    });
 
-    if (!employee) {
-      return employeeId;
-    }
+    if (!employee) return employeeId;
 
-    if (employee.employeeName) {
-      return `${employee.employeeName}`;
-    }
-
-    return employeeId;
+    return (
+      employee.employeeName ||
+      employee.employee_name ||
+      employee.email_official ||
+      employee.userName ||
+      employee.user_name ||
+      employeeId
+    );
   };
 
   const handleCancel = () => {
@@ -540,8 +830,12 @@ const Calendar = () => {
       endDate: "",
       agenda: "",
       link: "",
+      subtype: "",
+      mode: "",
       day: "workingday",
       employees: [],
+      audience: "",
+      priority: "",
       formType: "",
       employeeID: currentEmployeeId || "",
     });
@@ -551,20 +845,36 @@ const Calendar = () => {
     if (e) e.stopPropagation();
 
     const currentTime = Date.now();
-    const lastClick = lastClickTime[event._id] || 0;
+    const lastClick = lastClickTime[event.id] || 0;
     const timeDiff = currentTime - lastClick;
 
+    // Update last click time for this event
     setLastClickTime((prev) => ({
       ...prev,
-      [event._id]: currentTime,
+      [event.id]: currentTime,
     }));
 
-    if (frontEvent === event._id && timeDiff < 500) {
-      setEditingEvent(event);
+    // DOUBLE CLICK LOGIC: If clicked within 500ms, open modal
+    if (timeDiff < 500) {
+      // Extract event status properly
+      const eventStatus =
+        event.eventStatus ||
+        event.event_status ||
+        event.eventstatus ||
+        "In Progress";
+
+      // Prepare event data
+      setEditingEvent({
+        ...event,
+        eventStatus: eventStatus, // Ensure this is set
+        employeeID: event.employeeID || event.employeeid || event.employee_id,
+      });
 
       const formData = {
         title: event.title,
         eventtype: event.eventtype,
+        subtype: event.subtype || "",
+        mode: event.mode || "",
         startTime: event.startTime || "",
         endTime: event.endTime || "",
         date: event.date,
@@ -573,37 +883,33 @@ const Calendar = () => {
         link: event.link || "",
         day: event.day || "workingday",
         employees: event.employees || [],
+        audience: event.audience || "",
+        priority: event.priority || "",
+        eventStatus: eventStatus, // Use the extracted status
+        remarks: event.remarks || "",
         formType: event.formType,
-        employeeID: event.employeeID || currentEmployeeId || "",
+        employeeID:
+          event.employeeID ||
+          event.employeeid ||
+          event.employee_id ||
+          currentEmployeeId,
       };
 
       setEventForm(formData);
+      setShowRemarksInput(false);
+      setViewOnlyRemarks(false);
       setShowEventModal(true);
+
+      // Clear frontEvent when modal opens
+      setFrontEvent(null);
       return;
     }
 
-    if (frontEvent === event._id) {
-      setEditingEvent(event);
-
-      const formData = {
-        title: event.title,
-        eventtype: event.eventtype,
-        startTime: event.startTime || "",
-        endTime: event.endTime || "",
-        date: event.date,
-        endDate: event.endDate || event.date,
-        agenda: event.agenda || "",
-        link: event.link || "",
-        day: event.day || "workingday",
-        employees: event.employees || [],
-        formType: event.formType,
-        employeeID: event.employeeID || currentEmployeeId || "",
-      };
-
-      setEventForm(formData);
-      setShowEventModal(true);
+    // SINGLE CLICK: Bring event to front
+    if (frontEvent !== event.id) {
+      setFrontEvent(event.id);
     } else {
-      setFrontEvent(event._id);
+      setFrontEvent(null);
     }
   };
 
@@ -621,7 +927,10 @@ const Calendar = () => {
   };
 
   const formatTimewithSec = (timeStr) => {
-    const [hour, minute] = timeStr.split(":").map(Number);
+    if (!timeStr) return "";
+    const parts = (timeStr || "").split(":").map(Number);
+    const hour = Number.isFinite(parts[0]) ? parts[0] : 0;
+    const minute = Number.isFinite(parts[1]) ? parts[1] : 0;
     const date = new Date();
     date.setHours(hour, minute);
 
@@ -763,8 +1072,12 @@ const Calendar = () => {
       endDate: formatDate(date),
       agenda: "",
       link: "",
+      subtype: "",
+      mode: "",
       day: "workingday",
       employees: [],
+      audience: "",
+      priority: "",
       formType: view,
       employeeID: currentEmployeeId || "",
     });
@@ -807,8 +1120,12 @@ const Calendar = () => {
         endDate: formatDate(localDate),
         agenda: "",
         link: "",
+        subtype: "",
+        mode: "",
         day: "workingday",
         employees: [],
+        audience: "",
+        priority: "",
         formType: view,
         employeeID: currentEmployeeId || "",
       });
@@ -998,6 +1315,8 @@ const Calendar = () => {
           link: "",
           day: "workingday",
           employees: [],
+          audience: "",
+          priority: "",
           formType: view,
           employeeID: currentEmployeeId || "",
         });
@@ -1039,12 +1358,140 @@ const Calendar = () => {
           null;
 
         setCurrentEmployeeId(possibleId);
-        setCurrentUserRole(userData.role || userData.userRole || userData.user_role || null);
+        setCurrentUserRole(
+          userData.role || userData.userRole || userData.user_role || null
+        );
       } catch (error) {
         console.error("Error parsing user data:", error);
       }
     }
   }, []);
+
+  // Normalize a single event object (server may use `id` or `attendees` etc.)
+  const normalizeEvent = (ev) => {
+    if (!ev) return ev;
+    const toYYYYMMDD = (val) => {
+      if (!val && val !== 0) return "";
+      try {
+        if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val))
+          return val;
+        const dt = new Date(val);
+        if (isNaN(dt)) return "";
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, "0");
+        const d = String(dt.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      } catch (e) {
+        return "";
+      }
+    };
+
+    const normalizeTime = (t) => {
+      if (!t && t !== 0) return "";
+      if (typeof t !== "string") t = String(t);
+      const m = t.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!m) return t.trim();
+      const hh = m[1].padStart(2, "0");
+      const mm = m[2];
+      return `${hh}:${mm}`;
+    };
+
+    const normalizeEmployees = (arr) => {
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .map((a) => {
+          if (typeof a === "string" || typeof a === "number") return a;
+          return a.employee_id || a.employeeId || a._id || a.id || null;
+        })
+        .filter(Boolean);
+    };
+
+    const normalizedEmployees = normalizeEmployees(
+      ev.employees || ev.attendees || []
+    );
+
+    const eventtypeVal = ev.eventtype || ev.event_type || ev.eventType || "";
+    const formTypeVal = ev.formType || ev.form_type || ev.formtype || "";
+
+    return {
+      ...ev,
+      _id: ev._id || ev.id,
+      employeeID: ev.employeeID || ev.employee_id || ev.employeeId,
+      eventtype: eventtypeVal,
+      eventType: eventtypeVal,
+      startTime: normalizeTime(ev.startTime || ev.start_time || ""),
+      endTime: normalizeTime(ev.endTime || ev.end_time || ""),
+      date: toYYYYMMDD(ev.date || ev.start_date || ev.startDate || ""),
+      endDate: toYYYYMMDD(
+        ev.endDate || ev.end_date || ev.endDate || ev.end_date || ""
+      ),
+      agenda: ev.agenda || "",
+      link: ev.link || "",
+      day: ev.day || "workingday",
+      formType: formTypeVal,
+      formtype: formTypeVal,
+      employees: normalizedEmployees,
+      attendees: Array.isArray(ev.attendees) ? ev.attendees : [],
+      createdAt: ev.createdAt || ev.created_at,
+      updatedAt: ev.updatedAt || ev.updated_at,
+      priority: ev.priority || null,
+      subtype: ev.subtype || null,
+      mode: ev.mode || null,
+      audience: ev.audience || null,
+      eventStatus: ev.eventStatus || ev.event_status || null,
+      remarks: ev.remarks || "",
+    };
+  };
+
+  // Return CSS class for event based on priority, falling back to provided class
+  const getPriorityClass = (event, fallback) => {
+    if (!event) return fallback || "";
+    if (event.priority === "High")
+      return "border-[#FF4D4F] border-l-[0.3vw] bg-[#FFECEC] hover:bg-[#FFD6D6]";
+    if (event.priority === "Medium")
+      return "border-[#FA8C16] border-l-[0.3vw] bg-[#FFEBD7] hover:bg-[#FFE2C7]";
+    if (event.priority === "Low")
+      return "bg-[#e6f7e6] border-l-[0.3vw] border-[#22c55e] hover:bg-[#d9f2d9]";
+    return fallback || "";
+  };
+
+  // Case-insensitive event type comparison helper
+  const isEventType = (event, type) => {
+    if (!event) return false;
+    const v = (event.eventtype || event.event_type || event.eventType || "")
+      .toString()
+      .trim()
+      .toLowerCase();
+    const t = (type || "").toString().trim().toLowerCase();
+    if (t === "meeting") {
+      return isMeetingLike(event);
+    }
+    return v === t;
+  };
+
+  // Treat these types as meeting-like for attendee display and labels
+  const isMeetingLike = (event) => {
+    if (!event) return false;
+    const v = (event.eventtype || event.event_type || event.eventType || "")
+      .toString()
+      .trim()
+      .toLowerCase();
+    const meetingLike = [
+      "meeting",
+      "quotation",
+      "invoice",
+      "payment following",
+      "paymentfollowing",
+      "payment_following",
+      "client following",
+      "clientfollowing",
+      "client_following",
+      "projectdiscuss",
+      "project_discuss",
+      "personal",
+    ];
+    return meetingLike.includes(v);
+  };
 
   useEffect(() => {
     if (!isSocketConnected) {
@@ -1057,21 +1504,22 @@ const Calendar = () => {
           return;
         }
 
+        const incoming = normalizeEvent(data.data);
+        if (incoming.employeeID === currentEmployeeId) return;
         setEvents((prevEvents) => {
-          const exists = prevEvents.some((e) => e._id === data.data._id);
-          if (exists) {
-            return prevEvents;
-          }
-          return [...prevEvents, data.data];
+          const exists = prevEvents.some((e) => e._id === incoming._id);
+          if (exists) return prevEvents;
+          return [...prevEvents, incoming];
         });
       }
     };
 
     const handleEventUpdated = (data) => {
       if (data.success && data.data) {
+        const incoming = normalizeEvent(data.data);
         setEvents((prevEvents) =>
           prevEvents.map((event) =>
-            event._id === data.data._id ? data.data : event
+            event._id === incoming._id ? incoming : event
           )
         );
       }
@@ -1084,7 +1532,6 @@ const Calendar = () => {
         );
       }
     };
-
   }, [currentEmployeeId]);
 
   useEffect(() => {
@@ -1170,12 +1617,28 @@ const Calendar = () => {
       try {
         setLoadingEmployees(true);
         const employeesData = await calendarService.getAllEmployees();
+        // fetch designations as well for Meeting category
+        let designationsData = [];
+        try {
+          designationsData = await calendarService.getDesignations();
+        } catch (e) {
+          console.info("Failed to fetch designations:", e);
+        }
 
         if (Array.isArray(employeesData)) {
           setEmployees(employeesData);
         } else {
-          console.info("Employee service returned no employees or unexpected shape", employeesData);
+          console.info(
+            "Employee service returned no employees or unexpected shape",
+            employeesData
+          );
           setEmployees([]);
+        }
+
+        if (Array.isArray(designationsData)) {
+          setDesignations(designationsData);
+        } else {
+          setDesignations([]);
         }
       } catch (error) {
         console.info("Failed to fetch employees:", error);
@@ -1254,23 +1717,35 @@ const Calendar = () => {
     const eventEndDate = new Date(event.endDate || event.date);
 
     if (event.endTime) {
-      const [endHour, endMinute] = event.endTime.split(":").map(Number);
-      eventEndDate.setHours(endHour, endMinute, 0, 0);
+      try {
+        const t = getEventTimeData(event);
+        if (t) {
+          eventEndDate.setHours(t.endHour, t.endMinute, 0, 0);
+        } else {
+          eventEndDate.setHours(23, 59, 59, 999);
+        }
+      } catch (e) {
+        eventEndDate.setHours(23, 59, 59, 999);
+      }
     } else {
       eventEndDate.setHours(23, 59, 59, 999);
     }
 
-    if (eventEndDate < now) {
-      return false;
-    }
-
+    // Super Admin can edit anything
     if (currentUserRole === "Super Admin") return true;
 
-    return event.employeeID === currentEmployeeId;
+    // Owner of the event can edit
+    if (event.employeeID !== currentEmployeeId) return false;
+
+    // If event is already completed, cannot edit
+    if (event.eventStatus === "Completed") return false;
+
+    // Allow editing past events to mark as completed
+    return true;
   };
 
   const canCreateEvent = () => {
-    return currentUserRole !== "Employee";
+    return true;
   };
 
   const getEventsForDate = (date) => {
@@ -1291,50 +1766,30 @@ const Calendar = () => {
   const getOverlappingEvents = (events, targetEvent) => {
     return events.filter((event) => {
       if (event._id === targetEvent._id) return false;
-
-      const [targetStart, targetStartMin] = targetEvent.startTime
-        .split(":")
-        .map(Number);
-      const [targetEnd, targetEndMin] = targetEvent.endTime
-        .split(":")
-        .map(Number);
-      const [eventStart, eventStartMin] = event.startTime
-        .split(":")
-        .map(Number);
-      const [eventEnd, eventEndMin] = event.endTime.split(":").map(Number);
-
-      const targetStartDecimal = targetStart + targetStartMin / 60;
-      const targetEndDecimal = targetEnd + targetEndMin / 60;
-      const eventStartDecimal = eventStart + eventStartMin / 60;
-      const eventEndDecimal = eventEnd + eventEndMin / 60;
+      const tData = getEventTimeData(targetEvent);
+      const eData = getEventTimeData(event);
+      if (!tData || !eData) return false;
 
       return (
-        targetStartDecimal < eventEndDecimal &&
-        targetEndDecimal > eventStartDecimal
+        tData.startDecimal < eData.endDecimal &&
+        tData.endDecimal > eData.startDecimal
       );
     });
   };
 
   const getEventPositioning = (event) => {
-    const [startHour, startMinute] = event.startTime.split(":").map(Number);
-    const [endHour, endMinute] = event.endTime.split(":").map(Number);
+    const t = getEventTimeData(event);
+    if (!t) return { topOffset: 0, height: 20, startHour: 0, endHour: 0 };
 
-    let startDecimal = startHour + startMinute / 60;
-    let endDecimal = endHour + endMinute / 60;
-
-    if (endHour === 0 && endMinute === 0 && startDecimal < 24) {
-      endDecimal = 24.0;
-    }
-
-    const topOffset = (startMinute / 60) * 64;
-    const duration = endDecimal - startDecimal;
+    const topOffset = (t.startMinute / 60) * 64;
+    const duration = t.endDecimal - t.startDecimal;
     const height = Math.max(duration * 64, 20);
 
     return {
       topOffset,
       height,
-      startHour: Math.floor(startDecimal),
-      endHour: Math.floor(endDecimal === 24 ? 23 : endDecimal),
+      startHour: Math.floor(t.startDecimal),
+      endHour: Math.floor(t.endDecimal === 24 ? 23 : t.endDecimal),
     };
   };
 
@@ -1342,9 +1797,13 @@ const Calendar = () => {
     const loadEvents = async () => {
       try {
         const response = await calendarService.getAllEvents();
-        setEvents(response);
+        const normalized = Array.isArray(response)
+          ? response.map(normalizeEvent)
+          : [];
+        setAllEvents(normalized); // Store all events
+        setEvents(normalized); // Also set current view events
       } catch (error) {
-        console.error("Failed to load events:", error);
+        console.error("Failed to load events", error);
       }
     };
     loadEvents();
@@ -1381,9 +1840,7 @@ const Calendar = () => {
         const titleInput = document.querySelector(
           'input[placeholder="Add title"]'
         );
-        if (titleInput) {
-          titleInput.focus();
-        }
+        if (titleInput) titleInput.focus();
       }, 0);
       return;
     }
@@ -1393,26 +1850,46 @@ const Calendar = () => {
     if (!currentEmployeeId) {
       notify({
         title: "Warning",
-        message: `Employee ID not found. Please login again.`,
+        message: "Employee ID not found. Please login again.",
       });
       return;
     }
 
-    if (editingEvent && !canEditEvent(editingEvent)) {
-      notify({
-        title: "Warning",
-        message: `You don't have permission to update this event`,
-      });
-      return;
+    if (!eventForm.priority) {
+    notify({
+      title: "Warning",
+      message: "Please select a priority level before saving the event",
+    });
+    return;
+  }
+
+    // Permission check for editing existing events
+    if (editingEvent) {
+      // Only the creator can edit their event (convert to string for comparison)
+      if (String(editingEvent.employeeID) !== String(currentEmployeeId)) {
+        console.log("BLOCKED: Employee ID mismatch");
+        notify({
+          title: "Warning",
+          message: "You don't have permission to update this event",
+        });
+        return;
+      }
+
+      // Cannot edit already completed events unless marking as completed for the first time
+      if (editingEvent.eventStatus === "Completed" && !showRemarksInput) {
+        console.log("BLOCKED: Event already completed");
+        notify({
+          title: "Warning",
+          message: "Cannot edit completed events",
+        });
+        return;
+      }
     }
 
-    if (!editingEvent && !canCreateEvent()) {
-      notify({
-        title: "Warning",
-        message: `You don't have permission to create events`,
-      });
-      return;
-    }
+    console.log("Permission check passed, proceeding with save...");
+
+    // ✅ START LOADING
+    setIsSaving(true);
 
     try {
       const eventData = {
@@ -1421,35 +1898,60 @@ const Calendar = () => {
         date: eventForm.date,
         endDate: eventForm.endDate || eventForm.date,
         agenda: eventForm.agenda,
+        priority: eventForm.priority || null,
         formType: eventForm.formType || view,
         employeeID: editingEvent ? editingEvent.employeeID : currentEmployeeId,
       };
 
-      if (eventForm.eventtype === "Meeting") {
-        eventData.startTime = eventForm.startTime;
-        eventData.endTime = eventForm.endTime;
-        eventData.link = eventForm.link;
-        // backend expects `attendees` field
+      // Include start/end times and attendees for meeting-like types
+      if (isMeetingLike({ eventtype: eventForm.eventtype })) {
+        eventData.startTime = eventForm.startTime || "";
+        eventData.endTime = eventForm.endTime || "";
+        eventData.link = eventForm.link || "";
         eventData.attendees = eventForm.employees || [];
+
+        if (eventForm.subtype) eventData.subtype = eventForm.subtype;
+        if (eventForm.mode) eventData.mode = eventForm.mode;
       } else if (eventForm.eventtype === "Special day") {
-        eventData.startTime = eventForm.startTime;
-        eventData.endTime = eventForm.endTime;
+        eventData.startTime = eventForm.startTime || "";
+        eventData.endTime = eventForm.endTime || "";
         eventData.day = eventForm.day;
+      }
+
+      // If marking as completed with remarks
+      if (
+        showRemarksInput &&
+        eventForm.remarks &&
+        eventForm.remarks.trim() !== ""
+      ) {
+        eventData.eventStatus = "Completed";
+        eventData.remarks = eventForm.remarks;
+      } else {
+        // Include existing status/remarks if present
+        if (eventForm.eventStatus)
+          eventData.eventStatus = eventForm.eventStatus;
+        if (eventForm.remarks) eventData.remarks = eventForm.remarks;
       }
 
       if (editingEvent) {
         const response = await calendarService.updateEvent(
-          editingEvent._id,
+          editingEvent.id,
           eventData
         );
+        const incoming = normalizeEvent(response);
         setEvents(
-          events.map((event) =>
-            event._id === editingEvent._id ? response : event
+          events.map((event) => (event.id === incoming.id ? incoming : event))
+        );
+        setAllEvents(
+          allEvents.map((event) =>
+            event.id === incoming.id ? incoming : event
           )
         );
       } else {
         const response = await calendarService.createEvent(eventData);
-        setEvents([...events, response]);
+        const incoming = normalizeEvent(response);
+        setEvents([...events, incoming]);
+        setAllEvents([...allEvents, incoming]);
       }
 
       setShowEventModal(false);
@@ -1459,8 +1961,11 @@ const Calendar = () => {
     } catch (error) {
       notify({
         title: "Error",
-        message: `${error} `,
+        message: error,
       });
+    } finally {
+      // ✅ STOP LOADING (always runs)
+      setIsSaving(false);
     }
   };
 
@@ -1520,7 +2025,110 @@ const Calendar = () => {
           formatDate(days[days.length - 1].date)
         );
       }
-      setEvents(response);
+      // Normalize server fields to match frontend expectations
+      const normalized = Array.isArray(response)
+        ? response.map((ev) => {
+            // helper to format incoming date-like values to YYYY-MM-DD
+            const toYYYYMMDD = (val) => {
+              if (!val && val !== 0) return "";
+              try {
+                // if already a string in YYYY-MM-DD, keep it
+                if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}$/.test(val))
+                  return val;
+                const dt = new Date(val);
+                if (isNaN(dt)) return "";
+                const y = dt.getFullYear();
+                const m = String(dt.getMonth() + 1).padStart(2, "0");
+                const d = String(dt.getDate()).padStart(2, "0");
+                return `${y}-${m}-${d}`;
+              } catch (e) {
+                return "";
+              }
+            };
+
+            const normalizeTime = (t) => {
+              if (!t && t !== 0) return "";
+              if (typeof t !== "string") t = String(t);
+              const m = t.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+              if (!m) return t.trim();
+              const hh = m[1].padStart(2, "0");
+              const mm = m[2];
+              return `${hh}:${mm}`;
+            };
+
+            const normalizeEmployees = (arr) => {
+              if (!Array.isArray(arr)) return [];
+              return arr
+                .map((a) => {
+                  if (typeof a === "string" || typeof a === "number") return a;
+                  return a.employee_id || a.employeeId || a._id || a.id || null;
+                })
+                .filter(Boolean);
+            };
+
+            const normalizedEmployees = normalizeEmployees(
+              ev.employees || ev.attendees || []
+            );
+            const eventtypeVal =
+              ev.eventtype || ev.event_type || ev.eventType || "";
+            const formTypeVal =
+              ev.formType || ev.form_type || ev.formtype || "";
+
+            return {
+              ...ev,
+              _id: ev._id || ev.id,
+              employeeID: ev.employeeID || ev.employee_id || ev.employeeId,
+              eventtype: eventtypeVal,
+              eventType: eventtypeVal,
+              startTime: normalizeTime(ev.startTime || ev.start_time || ""),
+              endTime: normalizeTime(ev.endTime || ev.end_time || ""),
+              date: toYYYYMMDD(ev.date || ev.start_date || ev.startDate || ""),
+              endDate: toYYYYMMDD(
+                ev.endDate || ev.end_date || ev.endDate || ev.end_date || ""
+              ),
+              agenda: ev.agenda || "",
+              link: ev.link || "",
+              day: ev.day || "workingday",
+              formType: formTypeVal,
+              formtype: formTypeVal,
+              employees: normalizedEmployees,
+              attendees: Array.isArray(ev.attendees) ? ev.attendees : [],
+              createdAt: ev.createdAt || ev.created_at,
+              updatedAt: ev.updatedAt || ev.updated_at,
+              priority: ev.priority || null,
+              subtype: ev.subtype || null,
+              mode: ev.mode || null,
+              audience: ev.audience || null,
+            };
+          })
+        : [];
+
+      console.debug(
+        "Calendar loaded event types:",
+        Array.from(
+          new Set(
+            normalized
+              .map((e) => e.eventtype || e.eventType || "")
+              .filter(Boolean)
+          )
+        )
+      );
+
+      if (view === "day") {
+        console.debug(
+          "Day view loaded events:",
+          normalized.map((e) => ({
+            id: e._id,
+            type: e.eventtype || e.eventType,
+            date: e.date,
+            startTime: e.startTime,
+            endTime: e.endTime,
+            formType: e.formType || e.formtype,
+          }))
+        );
+      }
+
+      setEvents(normalized);
     } catch (error) {
       console.error("Failed to load events:", error);
     }
@@ -1531,18 +2139,28 @@ const Calendar = () => {
   }, [view, currentDate]);
 
   const getEventDuration = (startTime, endTime) => {
-    const [startHour, startMinute] = startTime.split(":").map(Number);
-    const [endHour, endMinute] = endTime.split(":").map(Number);
+    const s = startTime || "";
+    const e = endTime || "";
+    try {
+      const startParts = s.split(":").map(Number);
+      const startDecimal = (startParts[0] || 0) + (startParts[1] || 0) / 60;
 
-    const startDecimal = startHour + startMinute / 60;
-    let endDecimal = endHour + endMinute / 60;
+      if (!e) {
+        // fallback 1 hour
+        return Math.min(60, (24 - startDecimal) * 60);
+      }
 
-    if (endHour === 0 && endMinute === 0 && startDecimal > 0) {
-      endDecimal = 24;
+      const endParts = e.split(":").map(Number);
+      let endDecimal = (endParts[0] || 0) + (endParts[1] || 0) / 60;
+      if (endParts[0] === 0 && (endParts[1] || 0) === 0 && startDecimal > 0)
+        endDecimal = 24;
+      return (endDecimal - startDecimal) * 60;
+    } catch (err) {
+      return 0;
     }
-
-    return (endDecimal - startDecimal) * 60;
   };
+
+  // ------------------------------------------------------------------ Render Date picker ----------------------------------------------------
 
   const renderDatePicker = () => (
     <div className="absolute top-full left-[-3vw] mt-[0.5vw] bg-white rounded-[0.8vw] shadow-xl border border-[#4eadf5] border-[0.15vw] w-[15vw] p-[1vw] z-50 text-black">
@@ -1591,7 +2209,7 @@ const Calendar = () => {
 
             return (
               <button
-                key={index}
+                key={date.toISOString()}
                 onClick={() => handleDatePickerSelect(date)}
                 className={`text-center px-[0.4vw] py-[0.3vw] rounded hover:bg-gray-100 text-[0.7vw] ${
                   !isCurrentMonth
@@ -1611,9 +2229,11 @@ const Calendar = () => {
     </div>
   );
 
+  // ------------------------------------------------------------------ Render Day View ----------------------------------------------------
+
   const renderDayView = () => (
     <div className="flex-1 text-black bg-white rounded-[1vw] max-h-[88%] overflow-hidden">
-      <div className="sticky top-0 p-[0.4vw] bg-white border-b  border-gray-200 h-[20.5%] max-h-[20.5%] ">
+      <div className="sticky top-0 p-[0.4vw] bg-white border-b border-gray-200 h-[20.5%] max-h-[20.5%]">
         <div className="text-center relative">
           <div
             className={`text-[1.3vw] font-semibold ${
@@ -1633,6 +2253,11 @@ const Calendar = () => {
               </span>
             )}
           </div>
+
+          {/* Display day range */}
+          {/* <div className="text-[0.78vw] text-gray-500 mt-[0.3vw] text-center">
+            {formatTime(DAY_START)} - {formatTime(DAY_END)}
+          </div> */}
         </div>
 
         {(() => {
@@ -1640,70 +2265,93 @@ const Calendar = () => {
           if (headerEvents.length === 0) return null;
 
           return (
-            <div className="mt-[0.5vw] px-[0.5vw] w-full">
-              <div className="flex gap-[0.5vw] overflow-x-auto scrollbar-[1px] pb-[0.16vw] scrollbar-thumb-gray-400 scrollbar-track-gray-100">
+            <div className="mt-[0.5vw] px-[0.5vw] w-full overflow-x-auto">
+              <div className="flex gap-[0.5vw] scrollbar-hide w-[100vw]">
                 {headerEvents.map((event, index) => {
                   const isMultiDay =
                     event.date !== (event.endDate || event.date);
+                  const statusColors = getEventStatusColor(event);
 
-                  const creator = employees.filter(
-                    (emp) => emp._id === event.employeeID
-                  );
+                  const sessionUser = (() => {
+                    try {
+                      const u =
+                        localStorage.getItem("user") ||
+                        sessionStorage.getItem("user");
+                      return u ? JSON.parse(u) : null;
+                    } catch (e) {
+                      return null;
+                    }
+                  })();
+                  const creator = sessionUser
+                    ? [sessionUser]
+                    : employees.filter((emp) => emp._id === event.employeeID);
 
                   return (
                     <div
                       key={event._id}
-                      className={`flex-shrink-0 flex items-center justify-between px-[0.5vw] py-[0.6vw] rounded-[0.4vw] w-[20%] cursor-pointer transition-all duration-200 ${
-                        event.eventtype === "Meeting"
-                          ? "border-[#FA8C16] border-l-[0.3vw]  bg-[#FFEBD7] hover:bg-[#FFE2C7]"
-                          : event.eventtype === "Announcement"
-                          ? "bg-[#b0d9ff] border-l-[0.3vw] border-[#1890FF] hover:bg-[#7fbaf0]"
-                          : event.day === "holiday"
-                          ? "bg-[#e6f7e6] border-l-[0.3vw] border-[#22c55e] hover:bg-[#d9f2d9]"
-                          : "bg-[#f0e6ff] border-l-[0.3vw] border-[#9254DE] hover:bg-[#ead9ff]"
-                      }`}
+                      className={`flex-shrink-0 flex items-center justify-between px-[0.5vw] py-[0.6vw] rounded-[0.4vw] w-[20%] cursor-pointer transition-all duration-200 border-l-[0.3vw] ${statusColors.borderColor} ${statusColors.bgColor} ${statusColors.hoverBg}`}
                       onClick={(e) => handleEventClick(event, e)}
                     >
                       <div className="flex-1">
                         <div
                           className="flex items-center gap-[0.4vw]"
-                          title={`Titile - ${event.title} \nAgenda - ${
-                            event.agenda
-                          } ${
-                            event.eventtype === "Meeting" &&
-                            event.employees.length > 0
+                          title={`${event.priority || ""} - Title - ${
+                            event.title
+                          }\nAgenda - ${event.agenda}${
+                            isMeetingLike(event) && event.employees.length > 0
                               ? `\nAttendees- ${event.employees
                                   .map((empId) => getEmployeeName(empId))
                                   .join(", ")}`
                               : ""
                           }\nCreator - ${creator[0]?.employeeName}`}
                         >
-                          <div
-                            className={` pt-[0.15vw] px-[0.3vw] py-[0.1vw] rounded-full text-[0.6vw] font-medium ${
-                              event.eventtype === "Meeting"
-                                ? " bg-[#FA8C16] text-white"
-                                : event.eventtype === "Announcement"
-                                ? "bg-[#1890FF] text-white"
-                                : event.day === "holiday"
-                                ? "bg-[#22c55e] text-white"
-                                : "bg-[#9254DE] text-white"
-                            }`}
-                          >
-                            {event.eventtype === "Meeting"
-                              ? "Meet"
-                              : event.eventtype === "Announcement"
-                              ? "ANN"
-                              : event.day === "holiday"
-                              ? "HOL"
-                              : "SPL"}
-                          </div>
+                          {/* Priority Badge BEFORE Title */}
+                          {event.priority && (
+                            <div
+                              className={`px-[0.35vw] py-[0.15vw] rounded text-[0.55vw] font-bold flex-shrink-0 ${
+                                event.priority === "High"
+                                  ? "bg-[#FF4D4F] text-white"
+                                  : event.priority === "Medium"
+                                  ? "bg-[#FA8C16] text-white"
+                                  : event.priority === "Low"
+                                  ? "bg-[#22c55e] text-white"
+                                  : "bg-gray-400 text-white"
+                              }`}
+                            >
+                              {event.priority}
+                            </div>
+                          )}
 
-                          <div className="text-[0.8vw] font-medium ml-[0.4vw] text-gray-800 max-w-[5vw] truncate">
+                          <div className="text-[0.8vw] font-medium text-gray-800 max-w-[5vw] truncate">
                             {event.title}
                           </div>
 
+                          <div className="flex items-center gap-[0.3vw]">
+                            <div className="text-[0.6vw] text-gray-500 truncate">
+                              {event.eventtype || event.eventType}
+                            </div>
+                            {event.subtype && (
+                              <div className="text-[0.6vw] text-gray-600 bg-gray-100 px-[0.25vw] py-[0.05vw] rounded">
+                                {event.subtype}
+                              </div>
+                            )}
+                            {event.mode && (
+                              <div
+                                className="text-[0.55vw] text-white px-[0.35vw] py-[0.05vw] rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    event.mode.toLowerCase() === "online"
+                                      ? "#3b82f6"
+                                      : "#10b981",
+                                }}
+                              >
+                                {event.mode}
+                              </div>
+                            )}
+                          </div>
+
                           {event.agenda && (
-                            <div className="text-[0.7vw] text-gray-600 ml-[0.4vw] max-w-[5vw] truncate">
+                            <div className="text-[0.7vw] text-gray-600 max-w-[5vw] truncate">
                               {event.agenda}
                             </div>
                           )}
@@ -1735,33 +2383,42 @@ const Calendar = () => {
           );
         })()}
       </div>
+
       <div
         ref={timeGridRef}
         className="relative overflow-auto max-h-[79.5%] min-h-[79.5%] select-none"
         onMouseMove={(e) => handleMouseMove(currentDate, e)}
         onMouseUp={handleMouseUp}
       >
-        {hours.map((hour) => {
+        {dayHours.map((hour) => {
           const hourDecimal = hour;
           const dateStr = formatDate(currentDate);
           const eventsInHour = events.filter((event) => {
             if (event.date !== dateStr) return false;
-            if (!event.startTime || !event.endTime) return false;
+            if (!event.startTime) return false;
 
-            const [startHour, startMinute] = event.startTime
-              .split(":")
-              .map(Number);
-            const [endHour, endMinute] = event.endTime.split(":").map(Number);
+            const t = getEventTimeData(event);
+            if (!t) return false;
 
-            const startDecimal = startHour + (startMinute || 0) / 60;
-            let endDecimal = endHour + (endMinute || 0) / 60;
-
-            if (endHour === 0 && endMinute === 0 && startDecimal > 0) {
-              endDecimal = 24;
-            }
-
-            return startDecimal < hour + 1 && endDecimal > hour;
+            return t.startDecimal < hour + 1 && t.endDecimal > hour;
           });
+
+          // Calculate gray shading (ended time zone)
+          const now = new Date();
+          const isTodayDate = currentDate.toDateString() === now.toDateString();
+          let shadingPercent = 0; // percent of the hour block that is "ended"
+
+          if (currentDate.toDateString() !== today.toDateString()) {
+            // If selected date is before today -> fully ended; if after today -> not ended
+            if (new Date(currentDate) < new Date(today)) {
+              shadingPercent = 100;
+            }
+          } else if (isTodayDate) {
+            const currentDecimal = now.getHours() + now.getMinutes() / 60;
+            if (hour + 1 <= currentDecimal) shadingPercent = 100; // full hour ended
+            else if (hour <= currentDecimal && currentDecimal < hour + 1)
+              shadingPercent = (currentDecimal - hour) * 100; // partial
+          }
 
           let dragOverlayStyle = {};
           if (isDragging && dragStart && dragEnd) {
@@ -1798,19 +2455,28 @@ const Calendar = () => {
                 {formatTime(hour)}
               </div>
               <div
-                className="flex-1 cursor-pointer hover:bg-gray-50 relative max-w-[92%] "
+                className="flex-1 cursor-pointer hover:bg-gray-50 relative max-w-[92%]"
                 style={dragOverlayStyle}
                 onClick={(e) =>
                   !eventsInHour.length &&
                   handleTimeSlotClick(currentDate, hour, e)
                 }
               >
+                {/* Ended time shading (past hours) */}
+                {shadingPercent > 0 && (
+                  <div
+                    className="absolute left-0 right-0 top-0 pointer-events-none"
+                    style={{
+                      height: `${Math.min(100, Math.max(0, shadingPercent))}%`,
+                      background: "rgba(156,163,175,0.11)",
+                      zIndex: 0,
+                    }}
+                  />
+                )}
                 {eventsInHour.map((event, index) => {
-                  const [eventStartHour] = event.startTime
-                    .split(":")
-                    .map(Number);
-
-                  if (eventStartHour !== hour || !event.startTime) return null;
+                  const t = getEventTimeData(event);
+                  if (!t) return null;
+                  if (t.startHour !== hour || !event.startTime) return null;
 
                   const positioning = getEventPositioning(event);
                   const overlappingEvents = getOverlappingEvents(
@@ -1821,40 +2487,34 @@ const Calendar = () => {
                   const isFront = frontEvent === event._id;
 
                   const overlapOffset = isOverlapping ? index * 60 : 0;
-
                   const duration = getEventDuration(
                     event.startTime,
                     event.endTime
                   );
+                  const statusColors = getEventStatusColor(event);
 
-                  const creator = employees.filter(
-                    (emp) => emp._id === event.employeeID
-                  );
+                  const sessionUser = (() => {
+                    try {
+                      const u =
+                        localStorage.getItem("user") ||
+                        sessionStorage.getItem("user");
+                      return u ? JSON.parse(u) : null;
+                    } catch (e) {
+                      return null;
+                    }
+                  })();
+                  const creator = sessionUser
+                    ? [sessionUser]
+                    : employees.filter((emp) => emp._id === event.employeeID);
+
+                  const ringClass = isFront
+                    ? `ring-2 shadow-lg ${statusColors.ringColor}`
+                    : "";
 
                   return (
                     <div
                       key={event._id}
-                      className={`absolute flex  items-center gap-[20%] p-[0.2vw] pl-[0.6vw] rounded-[0.3vw] shadow-sm cursor-pointer transition-all duration-200 border-l-[0.4vw] border-[0.1vw] hover:shadow-md ${
-                        event.eventtype === "Meeting"
-                          ? "border-[#FA8C16] bg-[#FFEBD7] hover:bg-[#FFE2C7]"
-                          : event.eventtype === "Special day"
-                          ? event.day === "holiday"
-                            ? "border-[#22c55e] bg-[#b6edaf] hover:bg-[#a5f0a5]"
-                            : "border-[#9254DE] bg-[#d7c0f3] hover:bg-[#c7b0e3]"
-                          : "border-[#FF4D4F] bg-[#ff9495] hover:bg-[#ff8485]"
-                      } ${
-                        isFront
-                          ? `ring-2 shadow-lg ${
-                              event.eventtype === "Meeting"
-                                ? "ring-[#FA8C16]"
-                                : event.eventtype === "Special day"
-                                ? event.day === "holiday"
-                                  ? "ring-[#22c55e]"
-                                  : "ring-[#9254DE]"
-                                : ""
-                            }`
-                          : ""
-                      }`}
+                      className={`absolute flex items-center gap-[20%] p-[0.2vw] pl-[0.6vw] rounded-[0.3vw] shadow-sm cursor-pointer transition-all duration-200 border-l-[0.4vw] border-[0.1vw] hover:shadow-md ${statusColors.borderColor} ${statusColors.bgColor} ${statusColors.hoverBg} ${ringClass}`}
                       style={{
                         top: `calc(${positioning.topOffset}px + ${index * 2}%)`,
                         left: `${overlapOffset}px`,
@@ -1866,9 +2526,10 @@ const Calendar = () => {
                         overflow: "hidden",
                       }}
                       onClick={(e) => handleEventClick(event, e)}
-                      title={`Agenda -${event.agenda}${
-                        event.eventtype === "Meeting" &&
-                        event.employees.length > 0
+                      title={`${statusColors.status} - ${
+                        event.priority || ""
+                      } - Agenda - ${event.agenda}${
+                        isMeetingLike(event) && event.employees.length > 0
                           ? `\nAttendees- ${event.employees
                               .map((empId) => getEmployeeName(empId))
                               .join(", ")}`
@@ -1886,8 +2547,25 @@ const Calendar = () => {
                       </div>
 
                       <div>
-                        <div className={` flex gap-[1vw] `}>
-                          <div className="flex items-center">
+                        <div className="flex gap-[1vw]">
+                          <div className="flex items-center gap-[0.3vw]">
+                            {/* Priority Badge BEFORE Title */}
+                            {event.priority && (
+                              <div
+                                className={`px-[0.35vw] py-[0.1vw] rounded text-[0.6vw] font-bold flex-shrink-0 ${
+                                  event.priority === "High"
+                                    ? "bg-[#FF4D4F] text-white"
+                                    : event.priority === "Medium"
+                                    ? "bg-[#FA8C16] text-white"
+                                    : event.priority === "Low"
+                                    ? "bg-[#22c55e] text-white"
+                                    : "bg-gray-400 text-white"
+                                }`}
+                              >
+                                {event.priority}
+                              </div>
+                            )}
+
                             <div
                               className={`font-normal ${
                                 duration <= 45
@@ -1895,12 +2573,12 @@ const Calendar = () => {
                                     ? "text-[1.6vh]"
                                     : "text-[1.2vh]"
                                   : "text-[2vh]"
-                              } `}
+                              }`}
                             >
                               Title -{" "}
                             </div>
                             <div
-                              className={` truncate max-w-[10vw] ${
+                              className={`truncate max-w-[10vw] ${
                                 duration <= 45
                                   ? duration >= 30
                                     ? "text-[1.6vh]"
@@ -1910,6 +2588,30 @@ const Calendar = () => {
                               title={event.title}
                             >
                               {event.title}
+                            </div>
+
+                            <div className="flex items-center gap-[0.3vw]">
+                              <div className="text-[0.65vw] text-gray-500 ml-[0.3vw] truncate">
+                                {event.eventtype || event.eventType}
+                              </div>
+                              {event.subtype && (
+                                <div className="text-[0.6vw] text-gray-600 bg-gray-100 px-[0.25vw] py-[0.03vw] rounded ml-[0.2vw]">
+                                  {event.subtype}
+                                </div>
+                              )}
+                              {event.mode && (
+                                <div
+                                  className="text-[0.55vw] text-white px-[0.35vw] py-[0.05vw] rounded-full ml-[0.2vw]"
+                                  style={{
+                                    backgroundColor:
+                                      event.mode.toLowerCase() === "online"
+                                        ? "#3b82f6"
+                                        : "#10b981",
+                                  }}
+                                >
+                                  {event.mode}
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -1935,7 +2637,10 @@ const Calendar = () => {
                               } ml-[0.3vw]`}
                             >
                               {formatTimewithSec(event.startTime)} -{" "}
-                              {formatTimewithSec(event.endTime)}
+                              {formatTimewithSec(
+                                getEventTimeData(event)?.displayEnd ||
+                                  event.endTime
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1950,7 +2655,7 @@ const Calendar = () => {
                       <div
                         className={`absolute right-[3%] ${
                           duration >= 45 ? "top-[5%]" : ""
-                        }  cursor-pointer flex gap-[0.4vw]  items-center`}
+                        } cursor-pointer flex gap-[0.4vw] items-center`}
                       >
                         {creator && creator.length >= 0 && duration >= 45 && (
                           <div
@@ -1962,7 +2667,7 @@ const Calendar = () => {
                                 <img
                                   src={
                                     creator[0]?.profile
-                                      ? import.meta.env.VITE_API_BASE_URL +
+                                      ? import.meta.env.VITE_API_BASE_URL1 +
                                         creator[0]?.profile
                                       : ""
                                   }
@@ -1979,7 +2684,7 @@ const Calendar = () => {
                                 </div>
                               </>
                             ) : (
-                              <div className=" h-full w-full bg-blue-500 text-white rounded-full flex items-center justify-center font-medium text-[0.9vw]">
+                              <div className="h-full w-full bg-blue-500 text-white rounded-full flex items-center justify-center font-medium text-[0.9vw]">
                                 {creator[0]?.employeeName?.[0]?.toUpperCase() ||
                                   "?"}
                               </div>
@@ -1993,24 +2698,24 @@ const Calendar = () => {
                           }`}
                         >
                           <div
-                            className={` ${
+                            className={`${
                               duration < 45
                                 ? duration >= 30
                                   ? "text-[1.4vh]"
                                   : "text-[1.2vh]"
                                 : "text-[0.8vw]"
-                            } `}
+                            }`}
                           >
                             {creator[0]?.employeeName}
                           </div>
                           <div
-                            className={`opacity-90  ${
+                            className={`opacity-90 ${
                               duration <= 45
                                 ? duration >= 30
                                   ? "text-[1.4vh] mt-[-0.1vw]"
                                   : "text-[1.2vh]"
                                 : "text-[0.7vw] mt-[-0.1vw]"
-                            } `}
+                            }`}
                           >
                             {new Date(event.createdAt).toLocaleString("en-GB", {
                               day: "2-digit",
@@ -2024,7 +2729,7 @@ const Calendar = () => {
                         </div>
                       </div>
 
-                      {event.eventtype === "Meeting" &&
+                      {isEventType(event, "Meeting") &&
                         Array.isArray(event.employees) &&
                         event.employees.length > 0 && (
                           <div className="flex flex-col">
@@ -2041,25 +2746,23 @@ const Calendar = () => {
                                 Persons -{" "}
                               </div>
 
-                              {event.employees
-                                .slice(0, 3)
-                                .map((empId, index) => (
-                                  <div
-                                    key={index}
-                                    className={`opacity-90 ${
-                                      duration <= 45
-                                        ? duration >= 30
-                                          ? "text-[1.4vh]"
-                                          : "text-[1.2vh]"
-                                        : "text-[0.8vw]"
-                                    } ml-[0.3vw]`}
-                                  >
-                                    {getEmployeeName(empId)}
-                                    {index !==
-                                      Math.min(2, event.employees.length - 1) &&
-                                      ","}
-                                  </div>
-                                ))}
+                              {event.employees.slice(0, 3).map((empId) => (
+                                <div
+                                  key={empId}
+                                  className={`opacity-90 ${
+                                    duration <= 45
+                                      ? duration >= 30
+                                        ? "text-[1.4vh]"
+                                        : "text-[1.2vh]"
+                                      : "text-[0.8vw]"
+                                  } ml-[0.3vw]`}
+                                >
+                                  {getEmployeeName(empId)}
+                                  {event.employees.indexOf(empId) !==
+                                    Math.min(2, event.employees.length - 1) &&
+                                    ","}
+                                </div>
+                              ))}
 
                               {event.employees.length > 3 && (
                                 <div className="text-xs text-gray-700 ml-[0.2vw]">
@@ -2101,9 +2804,35 @@ const Calendar = () => {
             </div>
           );
         })}
+
+        {/* {(() => {
+          const now = new Date();
+          if (currentDate.toDateString() === now.toDateString()) {
+            const currentDecimal = now.getHours() + now.getMinutes() / 60;
+            if (currentDecimal >= DAY_START && currentDecimal <= DAY_END) {
+              const topPx = (currentDecimal - DAY_START) * 64; // 64px per hour (as used above)
+              return (
+                <div className="absolute left-0 right-0 pointer-events-none">
+                  <div
+                    style={{ position: "absolute", top: `${topPx}px`, left: 0, right: 0 }}
+                    className="flex items-center"
+                  >
+                    <div className="w-[8%] flex items-center justify-center">
+                      <div className="w-2 h-2 rounded-full bg-red-500" />
+                    </div>
+                    <div className="flex-1 border-t border-red-500" />
+                  </div>
+                </div>
+              );
+            }
+          }
+          return null;
+        })()} */}
       </div>
     </div>
   );
+
+  // ------------------------------------------------------------------------ Week View Rendering ------------------------------------------------------------------------
 
   const renderWeekView = () => {
     const weekDays = getWeekDays(currentDate);
@@ -2238,6 +2967,7 @@ const Calendar = () => {
                 {visibleMultiDayEvents.map((event, eventIndex) => {
                   const span = getEventSpanForWeek(event, weekDays);
                   const isMonthEvent = event.formtype === "month";
+                  const statusColors = getEventStatusColor(event);
 
                   if (span.spanDays <= 0) return null;
 
@@ -2248,19 +2978,7 @@ const Calendar = () => {
                   return (
                     <div
                       key={event._id}
-                      className={`absolute text-[0.65vw] p-[0.3vw] rounded-[0.3vw] cursor-pointer transition-all duration-200 border-l-[0.3vw]  z-10 ${
-                        isMonthEvent
-                          ? "border-[#FF6B35] bg-[#FFE5D9] hover:bg-[#FFD7CC]"
-                          : event.eventtype === "Meeting"
-                          ? "border-[#FA8C16] bg-[#FFEBD7] hover:bg-[#FFE2C7]"
-                          : event.eventtype === "Announcement"
-                          ? "bg-[#b0d9ff] border-l-[0.2vw] border-[#1890FF] hover:bg-[#7fbaf0]"
-                          : event.eventtype === "Special day"
-                          ? event.day === "holiday"
-                            ? "border-[#22c55e] bg-[#b6edaf] hover:bg-[#a5f0a5]"
-                            : "border-[#9254DE] bg-[#d7c0f3] hover:bg-[#c7b0e3]"
-                          : "border-[#FF4D4F] bg-[#ff9495] hover:bg-[#ff8485]"
-                      }`}
+                      className={`absolute text-[0.65vw] p-[0.3vw] rounded-[0.3vw] cursor-pointer transition-all duration-200 border-l-[0.3vw] z-10 ${statusColors.borderColor} ${statusColors.bgColor} ${statusColors.hoverBg}`}
                       style={{
                         left: `${(span.spanStart / 7) * 100}%`,
                         width: `${(span.spanDays / 7) * 100}%`,
@@ -2268,8 +2986,10 @@ const Calendar = () => {
                         height: "25px",
                       }}
                       onClick={(e) => handleEventClick(event, e)}
-                      title={`Agenda - ${event.agenda}${
-                        event.eventtype === "Meeting" &&
+                      title={`${statusColors.status} - ${
+                        event.priority || ""
+                      } - Agenda - ${event.agenda}${
+                        isEventType(event, "Meeting") &&
                         event.employees.length > 0
                           ? `\nAttendees - ${event.employees
                               .map((empId) => getEmployeeName(empId))
@@ -2278,13 +2998,33 @@ const Calendar = () => {
                       }\nCreator - ${creator[0]?.employeeName}`}
                     >
                       <div className="flex items-center justify-between h-full">
-                        <span
-                          className="font-medium truncate max-w-[10vw]"
-                          title={event.title}
-                        >
-                          {event.title}
-                        </span>
-                        <span className="text-[0.5vw] bg-white bg-opacity-50 px-1 rounded ml-2">
+                        <div className="flex items-center gap-[0.3vw] flex-1 min-w-0">
+                          {/* Priority Badge BEFORE Title */}
+                          {event.priority && (
+                            <span
+                              className={`px-[0.3vw] py-[0.05vw] rounded text-[0.5vw] font-bold flex-shrink-0 ${
+                                event.priority === "High"
+                                  ? "bg-[#FF4D4F] text-white"
+                                  : event.priority === "Medium"
+                                  ? "bg-[#FA8C16] text-white"
+                                  : event.priority === "Low"
+                                  ? "bg-[#22c55e] text-white"
+                                  : "bg-gray-400 text-white"
+                              }`}
+                            >
+                              {event.priority}
+                            </span>
+                          )}
+
+                          <span
+                            className="font-medium truncate"
+                            title={event.title}
+                          >
+                            {event.title}
+                          </span>
+                        </div>
+
+                        <span className="text-[0.5vw] bg-white bg-opacity-50 px-1 rounded ml-2 flex-shrink-0">
                           {span.spanDays}d
                         </span>
                       </div>
@@ -2331,24 +3071,20 @@ const Calendar = () => {
                   {filteredHeaderEvents.length > 0 && (
                     <div className="space-y-[0.2vw]">
                       {filteredHeaderEvents.map((event, eventIndex) => {
+                        const statusColors = getEventStatusColor(event);
                         const creator = employees.filter(
                           (emp) => emp._id === event.employeeID
                         );
+
                         return (
                           <div
                             key={event._id}
-                            className={`flex items-center justify-between p-[0.3vw] rounded-[0.2vw] cursor-pointer transition-all duration-200 text-[0.65vw] ${
-                              event.eventtype === "Meeting"
-                                ? "bg-[#FFEBD7] border-l-[0.2vw] border-[#FA8C16] hover:bg-[#FFD7CC]"
-                                : event.eventtype === "Announcement"
-                                ? "bg-[#b0d9ff] border-l-[0.2vw] border-[#1890FF] hover:bg-[#7fbaf0]"
-                                : event.day === "holiday"
-                                ? "bg-[#e6f7e6] border-l-[0.2vw] border-[#22c55e] hover:bg-[#d9f2d9]"
-                                : "bg-[#d7c0f3] border-l-[0.2vw] border-[#9254DE] hover:bg-[#ead9ff]"
-                            }`}
+                            className={`flex items-center justify-between p-[0.3vw] rounded-[0.2vw] cursor-pointer transition-all duration-200 text-[0.65vw] border-l-[0.2vw] ${statusColors.borderColor} ${statusColors.bgColor} ${statusColors.hoverBg}`}
                             onClick={(e) => handleEventClick(event, e)}
-                            title={`Agenda - ${event.agenda}${
-                              event.eventtype === "Meeting" &&
+                            title={`${statusColors.status} - ${
+                              event.priority || ""
+                            } - Agenda - ${event.agenda}${
+                              isEventType(event, "Meeting") &&
                               event.employees.length > 0
                                 ? `\nAttendees - ${event.employees
                                     .map((empId) => getEmployeeName(empId))
@@ -2357,26 +3093,24 @@ const Calendar = () => {
                             }\nCreator - ${creator[0]?.employeeName}`}
                           >
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-[0.5vw]">
-                                <div
-                                  className={`px-[0.2vw] py-[0.1vw] rounded-full text-[0.5vw] font-medium flex-shrink-0 ${
-                                    event.eventtype === "Meeting"
-                                      ? "bg-[#FF6B35] text-white"
-                                      : event.eventtype === "Announcement"
-                                      ? "bg-[#1890FF] text-white"
-                                      : event.day === "holiday"
-                                      ? "bg-[#22c55e] text-white"
-                                      : "bg-[#9254DE] text-white"
-                                  }`}
-                                >
-                                  {event.eventtype === "Meeting"
-                                    ? "Meet"
-                                    : event.eventtype === "Announcement"
-                                    ? "ANN"
-                                    : event.day === "holiday"
-                                    ? "HOL"
-                                    : "SPL"}
-                                </div>
+                              <div className="flex items-center gap-[0.3vw]">
+                                {/* Priority Badge BEFORE Title */}
+                                {event.priority && (
+                                  <div
+                                    className={`px-[0.25vw] py-[0.05vw] rounded text-[0.5vw] font-bold flex-shrink-0 ${
+                                      event.priority === "High"
+                                        ? "bg-[#FF4D4F] text-white"
+                                        : event.priority === "Medium"
+                                        ? "bg-[#FA8C16] text-white"
+                                        : event.priority === "Low"
+                                        ? "bg-[#22c55e] text-white"
+                                        : "bg-gray-400 text-white"
+                                    }`}
+                                  >
+                                    {event.priority}
+                                  </div>
+                                )}
+
                                 <div className="font-medium text-gray-800 truncate">
                                   {event.title}
                                 </div>
@@ -2399,7 +3133,7 @@ const Calendar = () => {
         </div>
 
         <div className="relative bg-white">
-          {hours.map((hour) => (
+          {dayHours.map((hour) => (
             <div
               key={hour}
               className="flex border-b border-gray-200"
@@ -2415,23 +3149,10 @@ const Calendar = () => {
                   const dateStr = formatDate(day);
                   const eventsInHour = regularEvents.filter((event) => {
                     if (event.date !== dateStr) return false;
-                    if (!event.startTime || !event.endTime) return false;
-
-                    const [startHour, startMinute] = event.startTime
-                      .split(":")
-                      .map(Number);
-                    const [endHour, endMinute] = event.endTime
-                      .split(":")
-                      .map(Number);
-
-                    const startDecimal = startHour + (startMinute || 0) / 60;
-                    let endDecimal = endHour + (endMinute || 0) / 60;
-
-                    if (endHour === 0 && endMinute === 0 && startDecimal > 0) {
-                      endDecimal = 24;
-                    }
-
-                    return startDecimal < hour + 1 && endDecimal > hour;
+                    if (!event.startTime) return false;
+                    const t = getEventTimeData(event);
+                    if (!t) return false;
+                    return t.startDecimal < hour + 1 && t.endDecimal > hour;
                   });
 
                   let dragOverlayStyle = {};
@@ -2457,10 +3178,10 @@ const Calendar = () => {
                       if (endPercent > startPercent) {
                         dragOverlayStyle = {
                           background: `linear-gradient(to bottom, 
-                  transparent ${startPercent}%, 
-                  rgba(59, 130, 246, 0.3) ${startPercent}%, 
-                  rgba(59, 130, 246, 0.3) ${endPercent}%, 
-                  transparent ${endPercent}%)`,
+                transparent ${startPercent}%, 
+                rgba(59, 130, 246, 0.3) ${startPercent}%, 
+                rgba(59, 130, 246, 0.3) ${endPercent}%, 
+                transparent ${endPercent}%)`,
                           borderLeft:
                             startPercent === 0
                               ? "3px solid rgb(59, 130, 246)"
@@ -2484,12 +3205,30 @@ const Calendar = () => {
                         handleTimeSlotClick(day, hour, e)
                       }
                     >
+                      {(() => {
+                        const d = new Date(day);
+                        d.setHours(0,0,0,0);
+                        const t0 = new Date(today);
+                        t0.setHours(0,0,0,0);
+                        let shadingPercentCell = 0;
+                        if (d.getTime() < t0.getTime()) {
+                          shadingPercentCell = 100;
+                        } else if (d.getTime() === t0.getTime()) {
+                          const now = new Date();
+                          const nowDec = now.getHours() + now.getMinutes()/60;
+                          if (nowDec >= hour) {
+                            shadingPercentCell = Math.min(100, Math.max(0, (nowDec - hour) * 100));
+                          }
+                        }
+                        if (shadingPercentCell > 0) {
+                          return <div className="absolute left-0 right-0 top-0 bg-[rgba(156,163,175,0.11)] pointer-events-none" style={{ height: `${Math.min(100, Math.max(0, shadingPercentCell))}%`, zIndex:0 }} />;
+                        }
+                        return null;
+                      })()}
                       {eventsInHour.map((event, index) => {
-                        const [eventStartHour] = event.startTime
-                          .split(":")
-                          .map(Number);
-
-                        if (eventStartHour !== hour) return null;
+                        const t = getEventTimeData(event);
+                        if (!t) return null;
+                        if (t.startHour !== hour) return null;
 
                         const positioning = getEventPositioning(event);
                         const overlappingEvents = getOverlappingEvents(
@@ -2509,38 +3248,27 @@ const Calendar = () => {
                           event.endTime
                         );
 
+                        const statusColors = getEventStatusColor(event);
                         const creator = employees.filter(
                           (emp) => emp._id === event.employeeID
                         );
+
+                        const ringClass = isFront
+                          ? `ring-2 shadow-lg ${statusColors.ringColor}`
+                          : "";
 
                         return (
                           <div
                             key={event._id}
                             className={`absolute text-black ${
                               duration < 59
-                                ? "flex items-center pl-[0.3vw] rounded-[0.25vw]"
+                                ? "flex flex-col pl-[0.3vw] pt-[0.2vw] rounded-[0.25vw]"
                                 : "p-[0.4vw] rounded-[0.5vw]"
-                            }   shadow-sm cursor-pointer transition-all duration-200 border-l-[0.3vw] border-[0.1vw] ${
-                              event.eventtype === "Meeting"
-                                ? "border-[#FA8C16] bg-[#FFEBD7] hover:bg-[#FFE2C7]"
-                                : event.eventtype === "Special day"
-                                ? event.day === "holiday"
-                                  ? "border-[#22c55e] bg-[#b6edaf] hover:bg-[#a5f0a5]"
-                                  : "border-[#9254DE] bg-[#d7c0f3] hover:bg-[#c7b0e3]"
-                                : "border-[#FF4D4F] bg-[#ff9495] hover:bg-[#ff8485]"
-                            } ${
-                              isFront
-                                ? `ring-2 shadow-lg ${
-                                    event.eventtype === "Meeting"
-                                      ? "ring-[#FA8C16]"
-                                      : event.eventtype === "Special day"
-                                      ? event.day === "holiday"
-                                        ? "ring-[#22c55e]"
-                                        : "ring-[#9254DE]"
-                                      : ""
-                                  }`
-                                : ""
-                            }`}
+                            } shadow-sm cursor-pointer transition-all duration-200 border-l-[0.3vw] border-[0.1vw] ${
+                              statusColors.borderColor
+                            } ${statusColors.bgColor} ${
+                              statusColors.hoverBg
+                            } ${ringClass}`}
                             style={{
                               top: `${positioning.topOffset}px`,
                               left: `${overlapOffset}px`,
@@ -2550,8 +3278,10 @@ const Calendar = () => {
                               transform: isFront ? "scale(1.02)" : "scale(1)",
                             }}
                             onClick={(e) => handleEventClick(event, e)}
-                            title={`Agenda - ${event.agenda}${
-                              event.eventtype === "Meeting" &&
+                            title={`${statusColors.status} - ${
+                              event.priority || ""
+                            } - Agenda - ${event.agenda}${
+                              isEventType(event, "Meeting") &&
                               event.employees.length > 0
                                 ? `\nAttendees - ${event.employees
                                     .map((empId) => getEmployeeName(empId))
@@ -2569,7 +3299,24 @@ const Calendar = () => {
                               -
                             </div>
 
-                            <div className="flex items-center">
+                            {/* Priority BEFORE Title */}
+                            <div className="flex items-center gap-[0.3vw]">
+                              {event.priority && (
+                                <div
+                                  className={`px-[0.3vw] py-[0.1vw] rounded text-[0.55vw] font-bold flex-shrink-0 ${
+                                    event.priority === "High"
+                                      ? "bg-[#FF4D4F] text-white"
+                                      : event.priority === "Medium"
+                                      ? "bg-[#FA8C16] text-white"
+                                      : event.priority === "Low"
+                                      ? "bg-[#22c55e] text-white"
+                                      : "bg-gray-400 text-white"
+                                  }`}
+                                >
+                                  {event.priority}
+                                </div>
+                              )}
+
                               <div
                                 className={`font-normal ${
                                   duration <= 59
@@ -2577,7 +3324,7 @@ const Calendar = () => {
                                       ? "text-[1.5vh]"
                                       : "text-[1.8vh]"
                                     : "text-[1.8vh]"
-                                } `}
+                                }`}
                               >
                                 Title -{" "}
                               </div>
@@ -2588,7 +3335,7 @@ const Calendar = () => {
                                       ? "text-[1.5vh]"
                                       : "text-[1.8vh]"
                                     : "text-[1.8vh]"
-                                } ml-[0.3vw] truncate max-w-[5vw]`}
+                                } truncate max-w-[5vw] flex-1`}
                                 title={event.title}
                               >
                                 {event.title}
@@ -2598,7 +3345,10 @@ const Calendar = () => {
                             {positioning.height > 30 && duration > 59 && (
                               <div className="opacity-90 text-[0.70vw] mt-1">
                                 {formatTimewithSec(event.startTime)} -{" "}
-                                {formatTimewithSec(event.endTime)}
+                                {formatTimewithSec(
+                                  getEventTimeData(event)?.displayEnd ||
+                                    event.endTime
+                                )}
                               </div>
                             )}
                           </div>
@@ -2620,10 +3370,37 @@ const Calendar = () => {
               </div>
             </div>
           ))}
+
+        {/* week current-time indicator */}
+        {/* {(() => {
+          const now = new Date();
+          const isTodayPresent = weekDays.some((d) => d.toDateString() === now.toDateString());
+          if (!isTodayPresent) return null;
+          const currentDecimal = now.getHours() + now.getMinutes() / 60;
+          if (currentDecimal >= DAY_START && currentDecimal <= DAY_END) {
+            const topPx = (currentDecimal - DAY_START) * 64;
+            return (
+              <div className="absolute left-0 right-0 pointer-events-none">
+                <div
+                  style={{ position: "absolute", top: `${topPx}px`, left: 0, right: 0 }}
+                  className="flex items-center"
+                >
+                  <div className="w-[5%] flex items-center justify-center">
+                    <div className="w-2 h-2 rounded-full bg-red-500" />
+                  </div>
+                  <div className="flex-1 border-t border-red-500" />
+                </div>
+              </div>
+            );
+          }
+          return null;
+        })()} */}
         </div>
       </div>
     );
   };
+
+  // ------------------------------------------------------------------------ Month View Rendering ------------------------------------------------------------------------
 
   const renderMonthView = () => {
     const days = getDaysInMonth(currentDate);
@@ -2738,19 +3515,6 @@ const Calendar = () => {
       return eventTracks;
     };
 
-    const getEventClasses = (event) => {
-      if (event.eventtype === "Meeting")
-        return "border-[#FA8C16] bg-[#FFEBD7] hover:bg-[#FFE2C7]";
-      if (event.eventtype === "Announcement")
-        return "border-[#1890FF] bg-[#b0d9ff] hover:bg-[#7fbaf0]";
-      if (event.eventtype === "Special day") {
-        return event.day === "holiday"
-          ? "border-[#22c55e] bg-[#b6edaf] hover:bg-[#a5f0a5]"
-          : "border-[#9254DE] bg-[#d7c0f3] hover:bg-[#c7b0e3]";
-      }
-      return "border-[#FF4D4F] bg-[#ff9495] hover:bg-[#ff8485]";
-    };
-
     return (
       <div
         ref={monthScrollRef}
@@ -2829,6 +3593,20 @@ const Calendar = () => {
                             handleDayClick(date);
                         }}
                       >
+                        {/* shade past days */}
+                        {(() => {
+                          const d = new Date(date);
+                          d.setHours(0, 0, 0, 0);
+                          const t0 = new Date(today);
+                          t0.setHours(0, 0, 0, 0);
+                          const isPastDate = d.getTime() < t0.getTime();
+                          if (isPastDate) {
+                            return (
+                              <div className="absolute inset-0 pointer-events-none" style={{ background: "rgba(156,163,175,0.08)", zIndex: 0 }} />
+                            );
+                          }
+                          return null;
+                        })()}
                         <div
                           className={`absolute top-[0.4vw] left-[0.4vw] text-[0.7vw] font-medium ${
                             isToday
@@ -2840,12 +3618,13 @@ const Calendar = () => {
                         </div>
 
                         <div
-                          className="space-y-1"
+                          className="space-y-1 relative z-10"
                           style={{
                             marginTop: daySpecificHeight > 0 ? "0vh" : "1.1vh",
                           }}
                         >
                           {dayEvents.map((event) => {
+                            const statusColors = getEventStatusColor(event);
                             const creator = employees.filter(
                               (emp) => emp._id === event.employeeID
                             );
@@ -2853,9 +3632,7 @@ const Calendar = () => {
                             return (
                               <div
                                 key={event._id}
-                                className={`event-item text-[0.65vw] px-[0.4vw] py-[0.8vw] flex items-center rounded cursor-pointer hover:opacity-80 border-l-[0.3vw] truncate ${getEventClasses(
-                                  event
-                                )}`}
+                                className={`event-item text-[0.65vw] px-[0.4vw] py-[0.8vw] flex items-center gap-[0.3vw] rounded cursor-pointer hover:opacity-80 border-l-[0.3vw] truncate ${statusColors.borderColor} ${statusColors.bgColor} ${statusColors.hoverBg}`}
                                 style={{
                                   height: "2.2vh",
                                   lineHeight: "1.6vh",
@@ -2865,8 +3642,10 @@ const Calendar = () => {
                                   e.stopPropagation();
                                   handleEventClick(event);
                                 }}
-                                title={`Agenda - ${event.agenda}${
-                                  event.eventtype === "Meeting" &&
+                                title={`${statusColors.status} - ${
+                                  event.priority || ""
+                                } - Agenda - ${event.agenda}${
+                                  isEventType(event, "Meeting") &&
                                   event.employees.length > 0
                                     ? `\nAttendees - ${event.employees
                                         .map((empId) => getEmployeeName(empId))
@@ -2874,8 +3653,25 @@ const Calendar = () => {
                                     : ""
                                 }\nCreator - ${creator[0]?.employeeName}`}
                               >
+                                {/* Priority Badge BEFORE Title */}
+                                {event.priority && (
+                                  <span
+                                    className={`px-[0.3vw] py-[0.05vw] rounded text-[0.5vw] font-bold flex-shrink-0 ${
+                                      event.priority === "High"
+                                        ? "bg-[#FF4D4F] text-white"
+                                        : event.priority === "Medium"
+                                        ? "bg-[#FA8C16] text-white"
+                                        : event.priority === "Low"
+                                        ? "bg-[#22c55e] text-white"
+                                        : "bg-gray-400 text-white"
+                                    }`}
+                                  >
+                                    {event.priority}
+                                  </span>
+                                )}
+
                                 <span
-                                  className="truncate flex-1 max-w-[6vw]"
+                                  className="truncate flex-1"
                                   title={event.title}
                                 >
                                   {event.title}
@@ -2899,6 +3695,7 @@ const Calendar = () => {
                     {multiDayEvents.map((event) => {
                       const segment = getEventSegmentForWeek(event, weekDays);
                       const trackIndex = eventTracks.get(event._id) || 0;
+                      const statusColors = getEventStatusColor(event);
 
                       const creator = employees.filter(
                         (emp) => emp._id === event.employeeID
@@ -2907,9 +3704,9 @@ const Calendar = () => {
                       return (
                         <div
                           key={`${event._id}-${weekIndex}`}
-                          className={`absolute event-item cursor-pointer text-[0.75vw] px-[0.5vw] py-[0.8vw] flex items-center shadow-sm border-l-[0.3vw]  ${getEventClasses(
-                            event
-                          )} ${
+                          className={`absolute event-item cursor-pointer text-[0.75vw] px-[0.5vw] py-[0.8vw] flex items-center gap-[0.3vw] shadow-sm border-l-[0.3vw] ${
+                            statusColors.borderColor
+                          } ${statusColors.bgColor} ${statusColors.hoverBg} ${
                             segment.isStart && segment.isEnd
                               ? "rounded"
                               : segment.isStart
@@ -2929,8 +3726,10 @@ const Calendar = () => {
                             e.stopPropagation();
                             handleEventClick(event);
                           }}
-                          title={`Agenda - ${event.agenda}${
-                            event.eventtype === "Meeting" &&
+                          title={`${statusColors.status} - ${
+                            event.priority || ""
+                          } - Agenda - ${event.agenda}${
+                            isEventType(event, "Meeting") &&
                             event.employees.length > 0
                               ? `\nAttendees - ${event.employees
                                   .map((empId) => getEmployeeName(empId))
@@ -2939,14 +3738,32 @@ const Calendar = () => {
                           }\nCreator - ${creator[0]?.employeeName}`}
                         >
                           {segment.showTitle && (
-                            <div className="flex items-center">
+                            <div className="flex items-center gap-[0.3vw] flex-1 min-w-0">
+                              {/* Priority Badge BEFORE Title */}
+                              {event.priority && (
+                                <span
+                                  className={`px-[0.3vw] py-[0.05vw] rounded text-[0.5vw] font-bold flex-shrink-0 ${
+                                    event.priority === "High"
+                                      ? "bg-[#FF4D4F] text-white"
+                                      : event.priority === "Medium"
+                                      ? "bg-[#FA8C16] text-white"
+                                      : event.priority === "Low"
+                                      ? "bg-[#22c55e] text-white"
+                                      : "bg-gray-400 text-white"
+                                  }`}
+                                >
+                                  {event.priority}
+                                </span>
+                              )}
+
                               <span
-                                className=" max-w-[10vw] truncate"
+                                className="max-w-[10vw] truncate flex-1"
                                 title={event.title}
                               >
                                 {event.title}
                               </span>
-                              <span className="text-[0.65vw] opacity-80 bg-white text-black px-[0.4vw] py-[0.05vw] pt-[0.2vw] ml-[1vw] rounded">
+
+                              <span className="text-[0.65vw] opacity-80 bg-white text-black px-[0.4vw] py-[0.05vw] pt-[0.2vw] rounded flex-shrink-0">
                                 {new Date(event.date).toLocaleDateString(
                                   "en-GB",
                                   { day: "2-digit", month: "2-digit" }
@@ -3032,33 +3849,26 @@ const Calendar = () => {
 
                 {showCodes && (
                   <div className="absolute flex flex-col gap-[0.3vw] mt-[0.3vw] p-[0.4vw] bg-white border border-[#4eadf5] border-[0.13vw] rounded-xl shadow w-max text-[0.7vw] z-50">
-                    <div className="flex items-center gap-[0.3vw]">
+                    <div className="flex items-center gap-2">
                       <div
-                        className="w-[1vw] h-[1vw] border border-[#FA8C16] rounded"
-                        style={{ backgroundColor: "#FFE2C7" }}
+                        className="w-[1vw] h-[1vw] border border-[#FF4D4F] rounded"
+                        style={{ backgroundColor: "#FFB3B3" }}
                       ></div>
-                      Meeting
+                      Missed
                     </div>
                     <div className="flex items-center gap-2">
                       <div
-                        className="w-[1vw] h-[1vw] border border-[#9254DE] rounded"
-                        style={{ backgroundColor: "#c7b0e3" }}
+                        className="w-[1vw] h-[1vw] border border-[#F59E0B] rounded"
+                        style={{ backgroundColor: "#79c1c3ff" }}
                       ></div>
-                      Special day
+                      Pending
                     </div>
                     <div className="flex items-center gap-2">
                       <div
                         className="w-[1vw] h-[1vw] border border-[#22c55e] rounded"
-                        style={{ backgroundColor: "#a5f0a5" }}
+                        style={{ backgroundColor: "#A5F0A5" }}
                       ></div>
-                      Holiday
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-[1vw] h-[1vw] border border-[#097eebff] rounded"
-                        style={{ backgroundColor: "#7fbaf0" }}
-                      ></div>
-                      Announcement
+                      Completed
                     </div>
                   </div>
                 )}
@@ -3130,34 +3940,67 @@ const Calendar = () => {
           <div className="flex items-center space-x-4">
             {canCreateEvent() && (
               <button
-  onClick={() => {
-    setEditingEvent(null);
-    setEventForm({
-      title: "",
-      eventtype: "Meeting",
-      startTime: "",
-      endTime: "",
-      date: formatDate(currentDate), 
-      endDate:"",
-      agenda: "",
-      link: "",
-      day: "workingday",
-      employees: [],
-      formType: view,
-      employeeID: currentEmployeeId || "",
-    });
-    setShowEventModal(true);
-  }}
-  className="flex items-center space-x-[0.4vw] bg-blue-600 text-white px-[0.7vw] py-[0.4vw] rounded-[1vw] hover:bg-blue-700 transition-colors shadow-sm text-[0.8vw] cursor-pointer"
->
-  <Plus className="w-[0.9vw] h-[0.9vw]" />
-  <span>Create</span>
-</button>
+                onClick={() => {
+                  setEditingEvent(null);
+                  setEventForm({
+                    title: "",
+                    eventtype: "Meeting",
+                    startTime: "",
+                    endTime: "",
+                    date: formatDate(currentDate),
+                    endDate: "",
+                    agenda: "",
+                    link: "",
+                    subtype: "",
+                    mode: "",
+                    day: "workingday",
+                    employees: [],
+                    audience: "",
+                    priority: "",
+                    formType: view,
+                    eventStatus: "In Progress",
+                    remarks: "",
+                    employeeID: currentEmployeeId || "",
+                  });
+                  setShowEventModal(true);
+                }}
+                className="flex items-center space-x-[0.4vw] bg-blue-600 text-white px-[0.7vw] py-[0.4vw] rounded-[1vw] hover:bg-blue-700 transition-colors shadow-sm text-[0.8vw] cursor-pointer"
+              >
+                <Plus className="w-[0.9vw] h-[0.9vw]" />
+                <span>Create</span>
+              </button>
             )}
           </div>
 
-          <div className="absolute bottom-[0vw] right-[0.2vw] text-[0.8vw] text-gray-600">
+          <div className="absolute bottom-[0vw] right-[3vw] text-[0.8vw] text-gray-600">
             Double click to view Event
+          </div>
+
+          <div
+            className="absolute bottom-[0vw] right-[0.2vw] text-[0.8vw] text-gray-600"
+            ref={notificationRef}
+            title="Notification"
+          >
+            <img
+              src={NotificationIcon}
+              alt="Notification"
+              className="w-[2vw] h-[2vw] rounded-full cursor-pointer hover:scale-110 transition-transform duration-200"
+              title="Notifications"
+              onClick={handleNotifications}
+            />
+
+            {unreadCount > 0 && (
+              <span className="absolute -top-[0.4vw] -right-[0.4vw] flex items-center justify-center h-[1.2vw] min-w-[1.2vw] px-[0.2vw] bg-red-500 text-white text-[0.65vw] font-bold rounded-full leading-none pointer-events-none">
+                {unreadCount}
+              </span>
+            )}
+
+            {showNotifications && (
+              <Notification
+                onClose={() => setShowNotifications(false)}
+                onEventClick={handleNotificationEventClick}
+              />
+            )}
           </div>
         </div>
       </header>
@@ -3174,17 +4017,10 @@ const Calendar = () => {
           onClick={handleCancel}
         >
           <div
-            className={`bg-white rounded-[1vw] shadow-xl ${
-              view === "month" ||
-              (editingEvent && eventForm.formType === "month")
-                ? eventForm.eventtype === "Announcement"
-                  ? "w-[30%]"
-                  : "w-[37%]"
-                : "w-[30%]"
-            }  p-[1.7vw] flex flex-col gap-[1.3vw]`}
+            className="bg-white rounded-[1vw] shadow-xl p-[1.7vw] flex flex-col gap-[1.3vw]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
+            <div className="flex items-center justify-between">
               <input
                 type="text"
                 placeholder="Add title"
@@ -3196,7 +4032,7 @@ const Calendar = () => {
                   }
                 }}
                 disabled={editingEvent && !canEditEvent(editingEvent)}
-                className={`w-full pb-[0.1vw] border-0 border-b-[2px] ${
+                className={`w-[16vw] pb-[0.1vw] border-0 border-b-[2px] ${
                   titleError ? "border-red-500" : "border-gray-300"
                 } focus:outline-none focus:ring-0 ${
                   titleError ? "focus:border-red-500" : "focus:border-gray-400"
@@ -3213,9 +4049,43 @@ const Calendar = () => {
                   Please enter a title for the event
                 </p>
               )}
+              {editingEvent && (
+                <div className="mb-[0.8vw]">
+                  <button
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      const isCompleted =
+                        (eventForm.eventStatus || "") === "Completed";
+                      if (isCompleted) {
+                        setViewOnlyRemarks(true);
+                        setShowRemarksInput(true);
+                      } else {
+                        setViewOnlyRemarks(false);
+                        setShowRemarksInput(true);
+                        setEventForm({
+                          ...eventForm,
+                          eventStatus: "Mark as Completed",
+                        });
+                      }
+                    }}
+                    className={`px-[0.6vw] py-[0.3vw] rounded-full text-[0.8vw] text-gray-800 cursor-pointer ${
+                      (eventForm.eventStatus || "") === "Completed"
+                        ? "bg-green-200 hover:bg-green-300"
+                        : "bg-yellow-200 hover:bg-yellow-300"
+                    }`}
+                  >
+                    {(eventForm.eventStatus || "") === "Completed"
+                      ? "Completed"
+                      : "Mark as Completed"}
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="flex items-start justify-between">
+            <div
+              className="flex items-start justify-between gap-[0.5vw]"
+              style={{ display: showRemarksInput ? "none" : undefined }}
+            >
               <div className="flex items-center gap-[0.5vw]">
                 <img src={options} alt="" className="w-[1.1vw] h-[1.1vw]" />
                 <div className="w-fit bg-gray-200 text-gray-700 rounded-full px-[0.5vw] py-[0.3vw] text-[0.8vw]">
@@ -3232,11 +4102,35 @@ const Calendar = () => {
                     <option value="" disabled>
                       Event Type
                     </option>
-                    {["Meeting", "Special day", "Announcement"].map((emp) => (
+                    {[
+                      "Quotation",
+                      "Invoice",
+                      "Payment Following",
+                      "Client Following",
+                      "Meeting",
+                      "Personal",
+                    ].map((emp) => (
                       <option key={emp} value={emp}>
                         {emp}
                       </option>
                     ))}
+                  </select>
+                </div>
+                <div className="ml-[0.4vw] w-fit bg-gray-200 text-gray-700 rounded-full px-[0.5vw] py-[0.3vw] text-[0.8vw]">
+                  <select
+                    value={eventForm.priority}
+                    onChange={(e) =>
+                      setEventForm({ ...eventForm, priority: e.target.value })
+                    }
+                    disabled={editingEvent && !canEditEvent(editingEvent)}
+                    className="focus:outline-none focus:ring-0"
+                  >
+                    <option value="" disabled>
+                      Priority
+                    </option>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
                   </select>
                 </div>
               </div>
@@ -3253,7 +4147,7 @@ const Calendar = () => {
               (!editingEvent && view != "month")) && (
               <div
                 className={`flex ${
-                  eventForm.eventtype != "Announcement" ? "mt-[-1vw]" : ""
+                  eventForm.eventtype !== "Announcement" ? "mt-[-1vw]" : ""
                 }`}
               >
                 <div className="flex items-end gap-[0.5vw]">
@@ -3274,7 +4168,7 @@ const Calendar = () => {
                   />
                 </div>
 
-                {eventForm.eventtype != "Announcement" && (
+                {eventForm.eventtype !== "Announcement" && (
                   <div className="flex items-center gap-[0.6vw] text-[0.7vw] ml-[3%]">
                     <div className="flex flex-col justify-center gap-y-[0.3vw]">
                       <span>Start Time</span>
@@ -3365,7 +4259,7 @@ const Calendar = () => {
                     <input
                       type="date"
                       className="text-gray-700 focus:outline-none focus:ring-0 bg-[#ebf0fc] px-[0.7vw] py-[0.4vw] rounded-full text-[0.8vw]"
-                      value={eventForm.endDate }
+                      value={eventForm.endDate}
                       disabled={editingEvent && !canEditEvent(editingEvent)}
                       min={new Date().toISOString().split("T")[0]}
                       onChange={(e) =>
@@ -3433,6 +4327,111 @@ const Calendar = () => {
               </div>
             )}
 
+            {eventForm.eventtype === "Meeting" && (
+              <div className="flex items-center gap-[0.6vw] mt-[0.6vw]">
+                <img
+                  src={TimeIcon}
+                  alt=""
+                  className="w-[1.2vw] h-[1.2vw] mb-[0.5vw]"
+                />
+                <div className="w-fit bg-[#ebf0fc] text-gray-700 rounded-full px-[0.5vw] py-[0.3vw] text-[0.8vw]">
+                  <select
+                    value={eventForm.subtype}
+                    onChange={(e) =>
+                      setEventForm({
+                        ...eventForm,
+                        subtype: e.target.value,
+                        mode: "",
+                      })
+                    }
+                    disabled={editingEvent && !canEditEvent(editingEvent)}
+                    className="focus:outline-none focus:ring-0"
+                  >
+                    <option value="">Select Category</option>
+                    <option value="All">All</option>
+                    {Array.isArray(designations) && designations.length > 0
+                      ? designations.map((d) => (
+                          <option
+                            key={d.id || d.ID || d.designation}
+                            value={d.designation}
+                          >
+                            {d.designation}
+                          </option>
+                        ))
+                      : [
+                          "UI/UX",
+                          "2D/3D",
+                          "Software",
+                          "Marketing",
+                          "Finance",
+                        ].map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {eventForm.eventtype === "Client Following" && (
+              <div className="flex items-center gap-[0.6vw] mt-[0.6vw]">
+                <img
+                  src={TimeIcon}
+                  alt=""
+                  className="w-[1.2vw] h-[1.2vw] mb-[0.5vw]"
+                />
+                <div className="w-fit bg-[#ebf0fc] text-gray-700 rounded-full px-[0.5vw] py-[0.3vw] text-[0.8vw]">
+                  <select
+                    value={eventForm.subtype || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEventForm({
+                        ...eventForm,
+                        subtype: val,
+                        link: val === "Zoom Meet" ? eventForm.link : "",
+                      });
+                    }}
+                    disabled={editingEvent && !canEditEvent(editingEvent)}
+                    className="focus:outline-none focus:ring-0"
+                  >
+                    <option value="">Meet</option>
+                    <option value="Direct">Direct</option>
+                    <option value="Call">Call</option>
+                    <option value="Zoom Meet">Zoom Meet</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {eventForm.eventtype === "Client Following" &&
+              eventForm.subtype === "Zoom Meet" && (
+                <div className="flex items-center gap-[0.5vw] mt-[0.4vw]">
+                  <img src={link} alt="" className="w-[1.2vw] h-[1.2vw]" />
+
+                  <input
+                    value={eventForm.link}
+                    onChange={(e) =>
+                      setEventForm({ ...eventForm, link: e.target.value })
+                    }
+                    disabled={editingEvent && !canEditEvent(editingEvent)}
+                    className="w-full px-[0.5vw] py-[0.4vw] rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 bg-[#ebf0fc] text-[0.8vw] text-blue-700"
+                    placeholder="Meeting Link"
+                  />
+
+                  {eventForm.link.length > 0 && (
+                    <button
+                      onClick={() => {
+                        window.open(eventForm.link, "_blank");
+                      }}
+                      className="bg-[#ebf0fc] px-[0.5vw] py-[0.4vw] rounded-full text-[0.8vw] cursor-pointer hover:bg-[#dbe4f8]"
+                    >
+                      Go
+                    </button>
+                  )}
+                </div>
+              )}
+
             <div className="flex gap-[0.5vw]">
               <img
                 src={segment}
@@ -3450,33 +4449,6 @@ const Calendar = () => {
                 placeholder="Agenda...."
               />
             </div>
-
-            {eventForm.eventtype === "Meeting" && (
-              <div className="flex items-center gap-[0.5vw]">
-                <img src={link} alt="" className="w-[1.2vw] h-[1.2vw]" />
-
-                <input
-                  value={eventForm.link}
-                  onChange={(e) =>
-                    setEventForm({ ...eventForm, link: e.target.value })
-                  }
-                  disabled={editingEvent && !canEditEvent(editingEvent)}
-                  className="w-full px-[0.5vw] py-[0.4vw] rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 bg-[#ebf0fc] text-[0.8vw] text-blue-700"
-                  placeholder="Meeting Link"
-                />
-
-                {eventForm.link.length > 0 && (
-                  <button
-                    onClick={() => {
-                      window.open(eventForm.link, "_blank");
-                    }}
-                    className="bg-[#ebf0fc] px-[0.5vw] py-[0.4vw] rounded-full text-[0.8vw] cursor-pointer hover:bg-[#dbe4f8]"
-                  >
-                    Go
-                  </button>
-                )}
-              </div>
-            )}
 
             {eventForm.eventtype === "Meeting" && (
               <div className="flex flex-col justify-center gap-[0.5vw]">
@@ -3498,16 +4470,49 @@ const Calendar = () => {
                       {Array.isArray(employees) && employees.length > 0 ? (
                         employees
                           .filter((emp) => {
-                            const empId = emp._id || emp.id || emp.employee_id || emp.employeeId;
-                            return !eventForm.employees.includes(empId);
+                            const empId =
+                              emp._id ||
+                              emp.id ||
+                              emp.employee_id ||
+                              emp.employeeId ||
+                              emp.email_official;
+                            if (eventForm.employees.includes(empId))
+                              return false;
+                            if (
+                              eventForm.subtype &&
+                              eventForm.subtype !== "" &&
+                              eventForm.subtype !== "All"
+                            ) {
+                              const empDesignation = (
+                                emp.designation ||
+                                emp.job_title ||
+                                ""
+                              ).toString();
+                              return empDesignation === eventForm.subtype;
+                            }
+                            return true;
                           })
                           .map((emp, idx) => {
-                            const empId = emp._id || emp.id || emp.employee_id || emp.employeeId;
-                            const empName = emp.employeeName || emp.employee_name || emp.employeeName || emp.email_official || "Unknown";
+                            const empId =
+                              emp._id ||
+                              emp.id ||
+                              emp.employee_id ||
+                              emp.employeeId ||
+                              emp.email_official;
+                            const empName =
+                              emp.employeeName ||
+                              emp.employee_name ||
+                              emp.employeeName ||
+                              emp.email_official ||
+                              emp.employee_name ||
+                              "Unknown";
                             const key = empId || emp.email_official || idx;
 
                             return (
-                              <option key={key} value={empId || emp.email_official || key}>
+                              <option
+                                key={key}
+                                value={empId || emp.email_official || key}
+                              >
                                 {empName}
                               </option>
                             );
@@ -3524,9 +4529,9 @@ const Calendar = () => {
                 <div className="flex flex-wrap gap-[0.4vw] mt-[0.3vw] ml-[7%]">
                   {Array.isArray(eventForm.employees) &&
                   eventForm.employees.length > 0
-                    ? eventForm.employees.map((empId, index) => (
+                    ? eventForm.employees.map((empId) => (
                         <span
-                          key={index}
+                          key={empId}
                           className="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs flex items-center gap-1"
                         >
                           {getEmployeeName(empId)}
@@ -3553,32 +4558,96 @@ const Calendar = () => {
             )}
 
             <div className="space-y-4">
+              {showRemarksInput && (
+                <div className="flex flex-col gap-[0.6vw]">
+                  <label className="text-[0.85vw] text-gray-700 font-medium">
+                    Remarks
+                  </label>
+                  <textarea
+                    value={eventForm.remarks}
+                    onChange={(e) =>
+                      setEventForm({ ...eventForm, remarks: e.target.value })
+                    }
+                    disabled={viewOnlyRemarks}
+                    className={`px-[0.5vw] py-[0.4vw] rounded-md focus:outline-none focus:ring-2 ${
+                      viewOnlyRemarks ? "bg-gray-100" : "bg-[#ebf0fc]"
+                    } text-[0.9vw]`}
+                    rows={2}
+                    placeholder={
+                      viewOnlyRemarks
+                        ? "Remarks (read only)"
+                        : "Enter remarks here to complete the event"
+                    }
+                  />
+                </div>
+              )}
+
               <div className="flex justify-end space-x-[0.8vw]">
                 <button
                   onClick={handleCancel}
                   className="px-[0.8vw] py-[0.35vw] text-[0.75vw] font-medium text-gray-700 bg-gray-300 rounded-full hover:bg-gray-200 transition-colors cursor-pointer"
                 >
-                  {editingEvent && !canEditEvent(editingEvent)
-                    ? "Close"
-                    : "Cancel"}
+                  {eventForm.eventStatus === "Completed" ? "Close" : "Cancel"}
                 </button>
 
-                {(!editingEvent || canEditEvent(editingEvent)) && (
-                  <button
-                    onClick={saveEvent}
-                    className="px-[0.8vw] py-[0.35vw] text-[0.75vw] font-medium text-white bg-blue-600 rounded-full hover:bg-blue-700 transition-colors cursor-pointer"
-                  >
-                    {editingEvent ? "Update event" : "Add event"}
-                  </button>
-                )}
+                {/* Hide Update and Delete buttons if status is Completed */}
+                {eventForm.eventStatus !== "Completed" && (
+                  <>
+                    {(!editingEvent || canEditEvent(editingEvent)) && (
+                      <button
+                        onClick={saveEvent}
+                        disabled={
+                          isSaving ||
+                          (editingEvent && !canEditEvent(editingEvent))
+                        }
+                        className={`px-[0.8vw] py-[0.35vw] text-[0.75vw] font-medium text-white bg-blue-600 rounded-full hover:bg-blue-700 transition-colors flex items-center justify-center gap-[0.4vw] min-w-[7vw] ${
+                          isSaving ? "opacity-80" : ""
+                        }`}
+                      >
+                        {isSaving ? (
+                          <>
+                            {/* Spinner SVG */}
+                            <svg
+                              className="animate-spin h-[1vw] w-[1vw] text-white"
+                              xmlns="http://www.w3.org/2000/svg"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                            >
+                              <circle
+                                className="opacity-25"
+                                cx="12"
+                                cy="12"
+                                r="10"
+                                stroke="currentColor"
+                                strokeWidth="4"
+                              ></circle>
+                              <path
+                                className="opacity-75"
+                                fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                              ></path>
+                            </svg>
+                            <span>
+                              {editingEvent ? "" : ""}
+                            </span>
+                          </>
+                        ) : (
+                          <span>
+                            {editingEvent ? "Update event" : "Add event"}
+                          </span>
+                        )}
+                      </button>
+                    )}
 
-                {editingEvent && canEditEvent(editingEvent) && (
-                  <button
-                    onClick={deleteEvent}
-                    className="px-[0.8vw] py-[0.35vw] text-[0.75vw] font-medium text-white bg-red-600 rounded-full hover:bg-red-700 transition-colors cursor-pointer"
-                  >
-                    Delete
-                  </button>
+                    {editingEvent && canEditEvent(editingEvent) && (
+                      <button
+                        onClick={deleteEvent}
+                        className="px-[0.8vw] py-[0.35vw] text-[0.75vw] font-medium text-white bg-red-600 rounded-full hover:bg-red-700 transition-colors cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
